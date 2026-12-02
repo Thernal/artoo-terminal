@@ -27,6 +27,15 @@ _artoo_preexec() {
   _artoo_running=1
 }
 
+# B again as the line editor starts reading: a theme's own precmd may set PS1 anew after ours (powerlevel10k), and only
+# then is the prompt whole and the terminal the editor's.
+_artoo_line_init() {
+  builtin print -n -- "\e]133;B\a"
+}
+
 'builtin' 'autoload' -Uz add-zsh-hook
 add-zsh-hook precmd _artoo_precmd
 add-zsh-hook preexec _artoo_preexec
+if 'builtin' 'autoload' -Uz add-zle-hook-widget 2>/dev/null; then
+  add-zle-hook-widget line-init _artoo_line_init
+fi

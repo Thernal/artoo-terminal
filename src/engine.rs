@@ -83,6 +83,9 @@ pub struct Shared {
     pub marks: Vec<Mark>,
     /// The shell's integration spoke: marks exist.
     pub integrated: bool,
+    /// The prompt is drawn to its end (B) and nothing runs yet: the shell's line editor has the terminal, so what is
+    /// typed now is not echoed by the terminal before the prompt.
+    pub at_input: bool,
     /// The folder the shell said it is in.
     pub folder: Option<PathBuf>,
     /// What the program on screen calls itself (OSC 0 and 2).
@@ -243,6 +246,16 @@ impl Engine {
         // SAFETY: a query on a descriptor this engine owns.
         let group = unsafe { libc::tcgetpgrp(self.master) };
         (group > 0 && group as u32 != self.pid).then(|| (group, crate::procs::name(group)))
+    }
+
+    /// A line editor reads the terminal (zsh's ZLE, readline, fish): it is out of canonical mode, so what is typed is
+    /// not echoed before the prompt is drawn.
+    pub fn editing(&self) -> bool {
+        // SAFETY: a query on a descriptor this engine owns, into a struct it fills.
+        unsafe {
+            let mut t: libc::termios = std::mem::zeroed();
+            libc::tcgetattr(self.master, &mut t) == 0 && t.c_lflag & libc::ICANON == 0
+        }
     }
 
     /// The shell and what it runs stopped, the PTY closed: on a thread of its own, as a program that ignores the
@@ -479,6 +492,7 @@ impl Reader {
         match said {
             Said::Prompt => {
                 s.integrated = true;
+                s.at_input = false;
                 close_link(&mut s, parser, term);
                 // A prompt drawn again before any command ran (a theme's redraw) keeps its mark.
                 let id = match s.marks.last() {
@@ -503,6 +517,7 @@ impl Reader {
             }
             Said::Input => {
                 close_link(&mut s, parser, term);
+                s.at_input = true;
                 None
             }
             Said::Command(line) => {
@@ -513,6 +528,7 @@ impl Reader {
             }
             Said::Output => {
                 close_link(&mut s, parser, term);
+                s.at_input = false;
                 if let Some(m) = s.marks.last_mut() {
                     m.started = Some(now);
                 }

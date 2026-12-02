@@ -745,11 +745,16 @@ impl Store {
 }
 
 /// Whether the shell is at its prompt for the first time: its integration said so, or it says nothing.
+/// A prompt is up and its line editor reads: the prompt drawn to its end (B), or the terminal out of canonical mode
+/// when a theme's prompt lost its B.
 fn at_prompt(e: &Engine) -> bool {
-    e.shared
-        .lock()
-        .ok()
-        .is_some_and(|s| !s.marks.is_empty() && s.marks.last().is_some_and(|m| m.started.is_none()))
+    let (prompt, ended) = e.shared.lock().ok().map_or((false, false), |s| {
+        (
+            s.marks.last().is_some_and(|m| m.started.is_none()),
+            s.at_input,
+        )
+    });
+    prompt && (ended || e.editing())
 }
 
 /// A command's terminal is named after its program: `./gradlew :api:run` → `gradlew`.
