@@ -175,7 +175,7 @@ pub fn run_again(page: &mut Page, id: Option<u32>, cx: &mut Context<Page>) {
 }
 
 /// A mark's menu: Comment for Claude…, Copy output, Run again, Save as command…, Select output (round 34, B3).
-pub fn menu_items(page: &Page, id: u32, cx: &mut Context<Page>) -> Vec<MenuItem> {
+pub fn menu_items(page: &Page, id: u32, cx: &mut Context<Page>) -> Vec<Vec<MenuItem>> {
     let weak = cx.weak_entity();
     let act = |f: fn(&mut Page, u32, &mut Context<Page>)| {
         let weak = weak.clone();
@@ -207,7 +207,8 @@ pub fn menu_items(page: &Page, id: u32, cx: &mut Context<Page>) -> Vec<MenuItem>
     )
     .icon("bookmark-plus");
     let select = MenuItem::new("Select output", act(select_output)).icon("text-select");
-    vec![comment, copy, again, save, select]
+    // Select output apart, under a rule, as the design draws it.
+    vec![vec![comment, copy, again, save], vec![select]]
 }
 
 /// What is drawn over the screen: the marks' gutter, the command pinned over its output, the restored strip.
@@ -267,8 +268,8 @@ pub fn render_over(
                         cx.stop_propagation();
                         let at = e.position;
                         weak.update(cx, |p, cx| {
-                            let items = menu_items(p, id, cx);
-                            p.frame.menu(at, vec![items], cx);
+                            let groups = menu_items(p, id, cx);
+                            p.frame.menu(at, groups, cx);
                         })
                         .ok();
                     })

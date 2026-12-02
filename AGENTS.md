@@ -15,8 +15,9 @@ wins).
   `cargo clippy` fails without those flags.
 - **Before a commit:** `sh scripts/check.sh` passes — rustfmt, clippy with warnings as errors and the tests, built
   with the same flags. CI runs it on every push to `main` (`.github/workflows/check.yml`).
-- **A release** is `sh scripts/package.sh <artoo-version> <target>`: `dist/<id>-<artoo-version>-<target>.zip`, the
-  name Artoo's Settings → Plugins looks for. Only a build for the Artoo version it was built against is installable.
+- **A release** is `sh scripts/package.sh <artoo-version> <target>`: `dist/<id>-sdk<N>-<target>.zip` for the plugin
+  SDK `N` that Artoo release ships (one build for every Artoo with that SDK), the name Artoo's Settings → Plugins
+  looks for; an older SDK that says no version gets `<id>-<artoo-version>-<target>.zip`.
 - **What the app gives a terminal** is the host's (`Parts::every_key`, `closing`, `row_mark`, `BarParts::back`,
   `add_open_in`, `Frame::rename_item`, a scope without a tab, the themes' `--ansi-*`; Artoo's `AGENTS.md` → What a
   terminal plugin needs). A piece the design needs and the host lacks is added there, additively, never worked

@@ -598,7 +598,7 @@ impl Page {
         let mut groups: Vec<Vec<MenuItem>> = Vec::new();
         let mark = crate::marks::of_line(&engine, pt.line);
         if let Some(id) = mark {
-            groups.push(crate::marks::menu_items(self, id, cx));
+            groups.extend(crate::marks::menu_items(self, id, cx));
         }
         let page = cx.weak_entity();
         let on = |f: fn(&mut Page, &mut Context<Page>)| {
