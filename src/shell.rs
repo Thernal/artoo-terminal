@@ -1,0 +1,226 @@
+//! The program a terminal runs: your login shell, as your own terminal would start it, with none of Artoo's
+//! variables or tokens (an app opened from Finder has a short PATH and Artoo's own environment), and the shell's
+//! integration that marks each prompt and command (`shell/`), loaded beside your own files, never written into them.
+
+use std::collections::HashMap;
+use std::ffi::CStr;
+use std::path::{Path, PathBuf};
+
+/// The integration's files, written once per version under the plugin's folder.
+const FILES: [(&str, &str); 4] = [
+    ("zsh/.zshenv", include_str!("../shell/zsh/.zshenv")),
+    (
+        "zsh/integration.zsh",
+        include_str!("../shell/zsh/integration.zsh"),
+    ),
+    (
+        "bash/integration.bash",
+        include_str!("../shell/bash/integration.bash"),
+    ),
+    (
+        "fish/vendor_conf.d/artoo-terminal.fish",
+        include_str!("../shell/fish/vendor_conf.d/artoo-terminal.fish"),
+    ),
+];
+
+/// The shells the integration knows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Zsh,
+    Bash,
+    Fish,
+    /// Any other: it runs as it is, without marks.
+    Other,
+}
+
+/// Who runs the terminal: their login shell and home, from the system's user database.
+#[derive(Clone, Debug)]
+pub struct User {
+    pub name: String,
+    pub home: PathBuf,
+    pub shell: PathBuf,
+}
+
+impl User {
+    /// Your home folder, as the shell's `~` is: the account's, read once.
+    pub fn home() -> &'static std::path::Path {
+        static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        HOME.get_or_init(|| User::current().home)
+    }
+
+    pub fn current() -> User {
+        // SAFETY: getpwuid_r writes into the buffer we own, and the strings are read before it goes.
+        unsafe {
+            let mut pw: libc::passwd = std::mem::zeroed();
+            let mut buf = vec![0 as libc::c_char; 4096];
+            let mut out: *mut libc::passwd = std::ptr::null_mut();
+            let found = libc::getpwuid_r(
+                libc::getuid(),
+                &mut pw,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut out,
+            ) == 0
+                && !out.is_null();
+            let text = |p: *const libc::c_char| {
+                (found && !p.is_null()).then(|| CStr::from_ptr(p).to_string_lossy().into_owned())
+            };
+            let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+            User {
+                name: text(pw.pw_name).or_else(|| env("USER")).unwrap_or_default(),
+                home: text(pw.pw_dir)
+                    .or_else(|| env("HOME"))
+                    .map_or_else(|| PathBuf::from("/"), PathBuf::from),
+                shell: text(pw.pw_shell)
+                    .filter(|s| !s.ends_with("/false") && !s.ends_with("/nologin"))
+                    .or_else(|| env("SHELL"))
+                    .map_or_else(|| PathBuf::from("/bin/zsh"), PathBuf::from),
+            }
+        }
+    }
+
+    /// The shell's name as a terminal is named after it: `zsh`.
+    pub fn shell_name(&self) -> String {
+        name_of(&self.shell)
+    }
+}
+
+/// A program's name from its path: `zsh`.
+pub fn name_of(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().trim_start_matches('-').to_owned())
+        .unwrap_or_else(|| "shell".into())
+}
+
+pub fn kind_of(shell: &Path) -> Kind {
+    match name_of(shell).as_str() {
+        "zsh" => Kind::Zsh,
+        "bash" => Kind::Bash,
+        "fish" => Kind::Fish,
+        _ => Kind::Other,
+    }
+}
+
+/// The folder the integration's files are in, written there if they are not yet: under the plugin's data, one per
+/// version, so an update never runs an older script.
+pub fn integration() -> Option<PathBuf> {
+    let root = crate::store::data_dir()?
+        .join("shell")
+        .join(env!("CARGO_PKG_VERSION"));
+    for (name, text) in FILES {
+        let path = root.join(name);
+        if std::fs::read_to_string(&path).ok().as_deref() != Some(text) {
+            std::fs::create_dir_all(path.parent()?).ok()?;
+            std::fs::write(&path, text).ok()?;
+        }
+    }
+    Some(root)
+}
+
+/// The program and its arguments that start a terminal: `env -i` with the variables a login session has, then the
+/// shell as a login shell with its integration.
+pub fn command(user: &User, marks: bool) -> (String, Vec<String>) {
+    let kind = kind_of(&user.shell);
+    let integration = marks.then(integration).flatten();
+    let mut env = environment(user);
+    let shell = user.shell.display().to_string();
+    let mut args: Vec<String> = Vec::new();
+    match (kind, &integration) {
+        (Kind::Zsh, Some(dir)) => {
+            if let Ok(own) = std::env::var("ZDOTDIR") {
+                env.insert("ARTOO_USER_ZDOTDIR".into(), own);
+            }
+            env.insert("ZDOTDIR".into(), dir.join("zsh").display().to_string());
+            env.insert("ARTOO_TERMINAL_SHELL".into(), dir.display().to_string());
+            args.extend([shell, "-l".into()]);
+        }
+        (Kind::Bash, Some(dir)) => {
+            // A login bash reads no --init-file: the file loads the login files itself.
+            env.insert("ARTOO_TERMINAL_SHELL".into(), dir.display().to_string());
+            let file = dir.join("bash/integration.bash").display().to_string();
+            args.extend([shell, "--init-file".into(), file, "-i".into()]);
+        }
+        (Kind::Fish, Some(dir)) => {
+            let dirs = std::env::var("XDG_DATA_DIRS")
+                .unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+            env.insert(
+                "XDG_DATA_DIRS".into(),
+                format!("{}:{dirs}", dir.join("fish").display()),
+            );
+            env.insert("ARTOO_TERMINAL_SHELL".into(), dir.display().to_string());
+            args.extend([shell, "-l".into()]);
+        }
+        _ => args.extend([shell, "-l".into()]),
+    }
+    let mut all: Vec<String> = vec!["-i".into()];
+    let mut vars: Vec<_> = env.into_iter().collect();
+    vars.sort();
+    all.extend(vars.into_iter().map(|(k, v)| format!("{k}={v}")));
+    all.extend(args);
+    ("/usr/bin/env".into(), all)
+}
+
+/// What a login session starts with, and nothing of Artoo's: home, user, shell, a short PATH the login files extend,
+/// the terminal's type, the language, the temporary folder, the SSH agent (git over SSH needs it).
+fn environment(user: &User) -> HashMap<String, String> {
+    let mut env = HashMap::new();
+    let mut put = |k: &str, v: String| {
+        env.insert(k.to_owned(), v);
+    };
+    put("HOME", user.home.display().to_string());
+    put("USER", user.name.clone());
+    put("LOGNAME", user.name.clone());
+    put("SHELL", user.shell.display().to_string());
+    put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin".into());
+    put("TERM", "xterm-256color".into());
+    put("COLORTERM", "truecolor".into());
+    put("TERM_PROGRAM", "Artoo".into());
+    put("TERM_PROGRAM_VERSION", env!("CARGO_PKG_VERSION").into());
+    let lang = std::env::var("LANG")
+        .ok()
+        .filter(|l| l.contains("UTF-8") || l.contains("utf8"))
+        .unwrap_or_else(|| "en_US.UTF-8".into());
+    put("LANG", lang);
+    for keep in [
+        "TMPDIR",
+        "SSH_AUTH_SOCK",
+        "__CF_USER_TEXT_ENCODING",
+        "XPC_FLAGS",
+    ] {
+        if let Ok(v) = std::env::var(keep) {
+            put(keep, v);
+        }
+    }
+    env
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn user(shell: &str) -> User {
+        User {
+            name: "you".into(),
+            home: "/Users/you".into(),
+            shell: shell.into(),
+        }
+    }
+
+    #[test]
+    fn a_terminal_starts_clean_with_the_login_shell() {
+        let (program, args) = command(&user("/bin/zsh"), false);
+        assert_eq!(program, "/usr/bin/env");
+        assert_eq!(args[0], "-i");
+        assert!(args.contains(&"HOME=/Users/you".to_owned()));
+        assert!(args.contains(&"TERM=xterm-256color".to_owned()));
+        assert!(!args.iter().any(|a| a.starts_with("ARTOO_")));
+        assert_eq!(args[args.len() - 2..], ["/bin/zsh".to_owned(), "-l".into()]);
+    }
+
+    #[test]
+    fn a_shell_is_named_and_known_by_its_file() {
+        assert_eq!(user("/opt/homebrew/bin/fish").shell_name(), "fish");
+        assert_eq!(kind_of(Path::new("/bin/bash")), Kind::Bash);
+        assert_eq!(kind_of(Path::new("/bin/tcsh")), Kind::Other);
+    }
+}

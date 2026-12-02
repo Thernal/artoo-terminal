@@ -1,0 +1,26 @@
+# Terminals inside Artoo: each a page of its own in a project, with your shell, your commands and the marks between them.
+[package]
+name = "artoo-terminal"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/Thernal/artoo-terminal"
+
+# A shared library Artoo loads. The SDK is no dependency here: `scripts/build.sh` gives it to rustc, as std is given.
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+# The terminal's engine: its grid, its parser and its PTY (Apache-2.0). Pinned: an upgrade is its own change.
+alacritty_terminal = "=0.26.0"
+# The reader's news to the page, awaited on GPUI's executor.
+async-channel = "2"
+# The PTY's foreground program, the user's login shell.
+libc = "0.2"
+log = "0.4"
+
+# The ports a terminal's programs listen on, and their names (Design round 34, X1).
+[target.'cfg(target_os = "macos")'.dependencies]
+libproc = "0.14"
+
+[workspace]

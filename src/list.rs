@@ -1,0 +1,369 @@
+//! The list (Design round 42, L1–L4; round 43): the terminal's page has one list, its side panel, shown and hidden
+//! by ⌘J, the app's side panel key. `‹ All terminals` shows it and gives it the keys; ↑ ↓ move, ↵ opens, esc gives the
+//! keys back to the terminal. From eight terminals a filter; a caption per folder when there are several; the order
+//! they were opened in kept.
+
+use crate::page::{Page, ago, home_relative};
+use crate::store::{self, Terminal};
+use artoo_plugin_sdk::gpui::{
+    AnyElement, App, Context, Entity, FontWeight, KeyDownEvent, MouseButton, Window, div,
+    prelude::*,
+};
+use artoo_plugin_sdk::kit::hover::Hover;
+use artoo_plugin_sdk::kit::input::{self, Area, Edit};
+use artoo_plugin_sdk::kit::{icons, px, theme};
+use artoo_plugin_sdk::shell::{Typed, input_box};
+use std::path::PathBuf;
+use std::time::SystemTime;
+
+/// The list's keys, and its filter.
+pub const INPUT: &str = "terminal.list";
+
+/// From how many terminals the list has a filter.
+const FILTER_FROM: usize = 8;
+
+#[derive(Default)]
+pub struct List {
+    /// The row the keys are on.
+    pub pick: Option<u32>,
+    pub filter: String,
+    pub area: Area,
+    /// The list has the keys.
+    pub keys: bool,
+}
+
+/// What a row says at its end: a glyph and its colour, and since when.
+fn state_of(
+    t: &Terminal,
+    now: SystemTime,
+) -> (Option<(&'static str, artoo_plugin_sdk::gpui::Rgba)>, String) {
+    if t.call.is_some() {
+        let since = t
+            .call
+            .as_ref()
+            .map(|(_, at)| ago(*at, now))
+            .unwrap_or_default();
+        return (Some(("circle-help", theme::warning())), since);
+    }
+    if let Some(m) = t.running() {
+        return (
+            Some(("loader", theme::warning())),
+            m.started.map(|s| ago(s, now)).unwrap_or_default(),
+        );
+    }
+    match &t.last {
+        Some(e) if e.failed() => (Some(("circle-x", theme::removed())), ago(e.ended, now)),
+        Some(e) => (None, ago(e.ended, now)),
+        None => (None, ago(t.opened, now)),
+    }
+}
+
+impl Page {
+    /// The project's terminals as the list shows them: the filter's, in the order they were opened.
+    pub fn listed(&self, cx: &App) -> Vec<u32> {
+        let q = self.list.filter.trim().to_lowercase();
+        self.store
+            .read(cx)
+            .of(&self.root)
+            .filter(|t| {
+                q.is_empty()
+                    || t.name.to_lowercase().contains(&q)
+                    || t.what().to_lowercase().contains(&q)
+            })
+            .map(|t| t.id)
+            .collect()
+    }
+
+    /// `‹ All terminals` (⌘J's list): the side panel shown, its keys on the terminal on screen.
+    pub fn show_list(&mut self, cx: &mut Context<Self>) {
+        if !self.frame.side_shown(cx) {
+            self.frame.show_side(cx);
+        }
+        self.list.pick = self.shown;
+        self.list.keys = true;
+        self.focused = false;
+        self.frame.take_keyboard(INPUT, cx);
+        cx.notify();
+    }
+
+    /// A key while the list has the keys.
+    pub fn list_key(&mut self, e: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) -> Typed {
+        let k = &e.keystroke;
+        let ids = self.listed(cx);
+        match k.key.as_str() {
+            "up" | "down" => {
+                let at = self
+                    .list
+                    .pick
+                    .and_then(|p| ids.iter().position(|i| *i == p));
+                let next = match (at, k.key.as_str()) {
+                    (Some(i), "up") => i.saturating_sub(1),
+                    (Some(i), _) => (i + 1).min(ids.len().saturating_sub(1)),
+                    (None, _) => 0,
+                };
+                self.list.pick = ids.get(next).copied();
+                cx.notify();
+                return Typed::Kept;
+            }
+            "enter" => {
+                if let Some(id) = self.list.pick {
+                    self.list.keys = false;
+                    self.frame.open(store::route(id), cx);
+                    self.take_keys(cx);
+                }
+                return Typed::Leave;
+            }
+            "escape" => {
+                self.list.keys = false;
+                self.take_keys(cx);
+                return Typed::Leave;
+            }
+            _ => {}
+        }
+        if self.store.read(cx).of(&self.root).count() >= FILTER_FROM
+            && matches!(
+                input::edit(&mut self.list.filter, &mut self.list.area.edit, k, cx),
+                Edit::Changed
+            )
+        {
+            let ids = self.listed(cx);
+            if !self.list.pick.is_some_and(|p| ids.contains(&p)) {
+                self.list.pick = ids.first().copied();
+            }
+            cx.notify();
+        }
+        Typed::Kept
+    }
+}
+
+/// The side panel: `TERMINALS 3`, the filter from eight, a row each, captions per folder when there are several.
+pub fn side(page: &Entity<Page>, cx: &mut App) -> Option<AnyElement> {
+    let p = page.read(cx);
+    let s = p.store.read(cx);
+    let all: Vec<&Terminal> = s.of(&p.root).collect();
+    let shown = p.listed(cx);
+    let count = all.len();
+    let folders: Vec<PathBuf> = {
+        let mut f: Vec<PathBuf> = Vec::new();
+        for t in &all {
+            if !f.contains(&t.folder) {
+                f.push(t.folder.clone());
+            }
+        }
+        f
+    };
+    let captions = folders.len() > 1;
+    let now = SystemTime::now();
+    let weak = page.downgrade();
+    let mut rows: Vec<AnyElement> = Vec::new();
+    let mut last_folder: Option<PathBuf> = None;
+    let mut ordered: Vec<&Terminal> = shown.iter().filter_map(|id| s.get(*id)).collect();
+    if captions {
+        ordered.sort_by_key(|t| folders.iter().position(|f| *f == t.folder));
+    }
+    for t in ordered {
+        if captions && last_folder.as_ref() != Some(&t.folder) {
+            last_folder = Some(t.folder.clone());
+            rows.push(
+                div()
+                    .px(px(10.))
+                    .pt(px(10.))
+                    .pb(px(4.))
+                    .font_family(theme::code_font())
+                    .text_size(px(11.))
+                    .text_color(theme::faint())
+                    .child(home_relative(&t.folder))
+                    .into_any_element(),
+            );
+        }
+        let on = p.shown == Some(t.id);
+        let picked = p.list.keys && p.list.pick == Some(t.id);
+        let (glyph, since) = state_of(t, now);
+        let dot = if t.call.is_some() {
+            Some(theme::warning())
+        } else if t.news {
+            Some(theme::accent())
+        } else {
+            None
+        };
+        let id = t.id;
+        let open = weak.clone();
+        let tip = match t.running() {
+            Some(m) => format!(
+                "{} · since {}",
+                t.what(),
+                m.started.map(crate::page::clock).unwrap_or_default()
+            ),
+            None => t.what(),
+        };
+        rows.push(
+            div()
+                .id(("tm-list-row", id as usize))
+                .mx(px(6.))
+                .px(px(8.))
+                .py(px(6.))
+                .flex()
+                .gap(px(8.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .when(on, |s| s.bg(theme::selected()))
+                .when(picked && !on, |s| s.bg(theme::hover()))
+                .when(picked, |s| s.border_1().border_color(theme::focus()))
+                .when(!on && !picked, |s| s.hover(|s| s.bg(theme::hover())))
+                .child(
+                    div().pt(px(2.)).child(
+                        icons::icon("terminal")
+                            .size(px(13.))
+                            .text_color(theme::muted()),
+                    ),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap(px(3.))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .text_size(px(13.))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(theme::text())
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .child(t.name.clone()),
+                                )
+                                .children(
+                                    dot.map(|c| {
+                                        div().flex_none().size(px(6.)).rounded_full().bg(c)
+                                    }),
+                                )
+                                .child(div().flex_1())
+                                .children(
+                                    glyph.map(|(g, c)| icons::icon(g).size(px(13.)).text_color(c)),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(6.))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .font_family(theme::code_font())
+                                        .text_size(px(12.))
+                                        .text_color(theme::muted())
+                                        .whitespace_nowrap()
+                                        .overflow_hidden()
+                                        .child(t.what()),
+                                )
+                                .child(
+                                    div()
+                                        .flex_none()
+                                        .text_size(px(11.))
+                                        .text_color(theme::faint())
+                                        .child(since),
+                                ),
+                        ),
+                )
+                .tip(tip)
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    open.update(cx, |p, cx| {
+                        p.list.keys = false;
+                        p.list.pick = Some(id);
+                        p.frame.open(store::route(id), cx);
+                    })
+                    .ok();
+                })
+                .into_any_element(),
+        );
+    }
+    let filter = (count >= FILTER_FROM).then(|| {
+        let field = p.list.area.field_of(
+            &p.list.filter,
+            p.list.keys,
+            "Filter terminals",
+            false,
+            |p: &mut Page| Some(&mut p.list.area),
+            weak.clone(),
+        );
+        div()
+            .mx(px(8.))
+            .mb(px(6.))
+            .h(px(28.))
+            .px(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(6.))
+            .bg(theme::editor())
+            .border_1()
+            .border_color(theme::island_border())
+            .child(
+                icons::icon("search")
+                    .size(px(12.))
+                    .text_color(theme::faint()),
+            )
+            .child(div().flex_1().text_size(px(12.)).child(field))
+    });
+    let frame = p.frame.clone();
+    let keys_to = weak.clone();
+    Some(
+        input_box(
+            div()
+                .id("tm-list")
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .h(px(36.))
+                        .px(px(14.))
+                        .flex()
+                        .items_center()
+                        .gap(px(6.))
+                        .text_size(px(11.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme::muted())
+                        .child("TERMINALS")
+                        .child(
+                            div()
+                                .font_weight(FontWeight::NORMAL)
+                                .text_color(theme::faint())
+                                .child(count.to_string()),
+                        ),
+                )
+                .children(filter)
+                .child(
+                    div()
+                        .id("tm-list-rows")
+                        .flex_1()
+                        .overflow_y_scroll()
+                        .pb(px(8.))
+                        .children(rows),
+                )
+                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                    keys_to
+                        .update(cx, |p, cx| {
+                            p.list.keys = true;
+                            p.focused = false;
+                            if p.list.pick.is_none() {
+                                p.list.pick = p.shown;
+                            }
+                            cx.notify();
+                        })
+                        .ok();
+                }),
+            INPUT,
+            &frame,
+        )
+        .into_any_element(),
+    )
+}
