@@ -1,0 +1,4 @@
+# Text is LF on every system: Git Bash's $(cat artoo-versions.txt) on a CRLF checkout keeps each line's CR, and asks
+# for `artoo-sdk-2.1.0\r`. The shells' scripts are read by the shells themselves, which take no CR either.
+* text=auto eol=lf
+*.png binary
