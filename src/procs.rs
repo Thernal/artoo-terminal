@@ -145,11 +145,10 @@ fn listening(_pid: u32) -> Vec<u16> {
     Vec::new()
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "macos"))]
 mod tests {
     use super::*;
 
-    #[cfg(target_os = "macos")]
     #[test]
     fn a_child_listening_is_found_under_its_parent() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
