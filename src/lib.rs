@@ -7,6 +7,7 @@
 //! What it keeps — the terminals, their last lines at quit, your commands — is in `<data>/plugins/artoo-terminal`;
 //! nothing goes to the repository.
 
+mod agents;
 mod bar;
 mod commands;
 mod comment;
@@ -186,6 +187,7 @@ fn kept_open<T: 'static>(
 }
 
 fn install(cx: &mut App) {
+    agents::add_tools(cx);
     spaces::add(
         cx,
         SpaceInfo {

@@ -56,8 +56,11 @@ notification's words in its tooltip. Agents send it themselves once turned on:
 
 ## What agents can and cannot do
 
-No agent reads or types into a terminal: Artoo's tools for agents have no terminal. Only lines you send with Comment
-for Claude reach one. The shell starts with none of Artoo's variables or tokens.
+An agent does with the terminals what you can, through Artoo's tools: `terminal_list` lists them (id, name, project,
+folder, what each is doing), `terminal_open` opens one in a project's tab and shows it, a command typed in once it is
+at its prompt, `terminal_run` types a command into one waiting at its prompt, `terminal_read` reads its last lines.
+Nothing is typed into a program that runs: a busy terminal refuses. The shell starts with none of Artoo's variables or
+tokens.
 
 ## Building from source
 

@@ -253,6 +253,14 @@ impl Store {
         self.frames.push((root, frame));
     }
 
+    /// The tab whose repository holds `path`, the deepest when they nest, with that repository.
+    pub fn frame_for(&self, path: &Path) -> Option<(PathBuf, Rc<dyn Frame>)> {
+        (self.frames.iter())
+            .filter(|(r, _)| path.starts_with(r))
+            .max_by_key(|(r, _)| r.components().count())
+            .cloned()
+    }
+
     /// A tab on repository `root`.
     pub fn frame_of(&self, root: &Path) -> Option<Rc<dyn Frame>> {
         (self.frames.iter())
