@@ -444,9 +444,9 @@ fn install(cx: &mut App) {
                 link: Rc::new(|_, _, _, _| Err("A terminal has no link".into())),
                 view: view.clone().into(),
                 side: Some(Rc::new(
-                    move |route: Option<&Route>, _width: f32, cx: &mut App| {
+                    move |route: Option<&Route>, width: f32, cx: &mut App| {
                         route?;
-                        list::side(&side_view, cx)
+                        list::side(&side_view, width, cx)
                     },
                 )),
                 show: Rc::new(move |route: Option<&Route>, fresh: bool, cx: &mut App| {

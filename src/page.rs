@@ -1071,7 +1071,15 @@ impl Render for Page {
         }
         let metrics = Metrics::of(window);
         self.metrics = Some(metrics);
-        let root = div().size_full().flex().flex_col().min_h_0();
+        // Never wider than the room it is given: the grid of the width before (the list just shown beside it) is
+        // clipped until the shell is told the new one, not drawn over the stripe.
+        let root = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .min_w_0()
+            .overflow_hidden();
         let Some(id) = self.shown else {
             return root.child(self.render_empty());
         };
@@ -1124,6 +1132,8 @@ impl Render for Page {
                 .relative()
                 .flex_1()
                 .min_h_0()
+                .min_w_0()
+                .overflow_hidden()
                 .pl(gpui::px(PAD_X * artoo_plugin_sdk::kit::ui_zoom()))
                 .pr(px(PAD_X))
                 .pt(px(PAD_TOP))
@@ -1142,6 +1152,8 @@ impl Render for Page {
         let mut pane = island()
             .flex_1()
             .min_h_0()
+            .min_w_0()
+            .overflow_hidden()
             .bg(theme::editor())
             .relative()
             .when(self.focused, |s| s.border_2().border_color(theme::focus()))

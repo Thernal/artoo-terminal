@@ -136,8 +136,9 @@ impl Page {
     }
 }
 
-/// The side panel: `TERMINALS 3`, the filter from eight, a row each, captions per folder when there are several.
-pub fn side(page: &Entity<Page>, cx: &mut App) -> Option<AnyElement> {
+/// The side panel, an island at the width the shell gives it as Code's tree is (the owner, 2026-12-03: it stood narrow
+/// beside the terminal): `TERMINALS 3`, the filter from eight, a row each, captions per folder when there are several.
+pub fn side(page: &Entity<Page>, width: f32, cx: &mut App) -> Option<AnyElement> {
     let p = page.read(cx);
     let s = p.store.read(cx);
     let all: Vec<&Terminal> = s.of(&p.root).collect();
@@ -317,9 +318,13 @@ pub fn side(page: &Entity<Page>, cx: &mut App) -> Option<AnyElement> {
     let keys_to = weak.clone();
     Some(
         input_box(
-            div()
+            artoo_plugin_sdk::kit::island()
                 .id("tm-list")
-                .size_full()
+                .w(px(width))
+                .flex_none()
+                .min_w_0()
+                .h_full()
+                .min_h_0()
                 .flex()
                 .flex_col()
                 .child(
