@@ -29,8 +29,8 @@ wins).
 - **A shell is never changed on disk.** The integration is loaded by the environment a terminal starts with (zsh's
   `ZDOTDIR`, bash's `--init-file`, fish's `XDG_DATA_DIRS`), from the copies the plugin writes to its data folder; the
   user's own files are read by them, never written.
-- **Pictures are taken with a fresh `HOME`**: `ARTOO_SNAPSHOT_VIEW='terminal:new=<command>…'` (README → Build and
-  run) in a scratch home, so no picture shows your history, your commands or your terminals.
+- **Pictures are taken with a fresh `HOME`**: `ARTOO_SNAPSHOT_VIEW='terminal:new=<command>…'` (README → For
+  contributors) in a scratch home, so no picture shows your history, your commands or your terminals.
 
 ## Scratch workspace
 
