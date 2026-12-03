@@ -30,7 +30,10 @@ wins).
   `ZDOTDIR`, bash's `--init-file`, fish's `XDG_DATA_DIRS`), from the copies the plugin writes to its data folder; the
   user's own files are read by them, never written.
 - **Pictures are taken with a fresh `HOME`**: `ARTOO_SNAPSHOT_VIEW='terminal:new=<command>…'` (README → For
-  contributors) in a scratch home, so no picture shows your history, your commands or your terminals.
+  contributors) in a scratch home, so no picture shows your history, your commands or your terminals. In a snapshot
+  (`ARTOO_SNAPSHOT`) the terminal runs zsh as "you" in Artoo's `HOME`, not the account's (`shell::User::current`),
+  and the time is `ARTOO_SNAPSHOT_NOW`'s (`clock.rs`): read the time through `clock::now`, never `SystemTime::now`.
+  Artoo's gallery draws the plugin this way (`crates/gallery`, `--plugins`).
 
 ## Scratch workspace
 

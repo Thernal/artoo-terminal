@@ -770,7 +770,7 @@ impl Page {
 
     /// The pane bar's end: what runs and for how long, how the last command ended and when, or when Artoo quit.
     fn render_state(&self, t: &Terminal) -> AnyElement {
-        let now = SystemTime::now();
+        let now = crate::clock::now();
         let row = |glyph: Option<(&'static str, gpui::Rgba)>,
                    words: Option<(String, gpui::Rgba)>,
                    time: String| {

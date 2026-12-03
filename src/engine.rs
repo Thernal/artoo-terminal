@@ -488,7 +488,7 @@ impl Reader {
         let Ok(mut s) = self.shared.lock() else {
             return None;
         };
-        let now = SystemTime::now();
+        let now = crate::clock::now();
         match said {
             Said::Prompt => {
                 s.integrated = true;
@@ -598,7 +598,7 @@ impl Reader {
                 Event::Bell => {
                     if let Ok(mut s) = self.shared.lock() {
                         let words = s.title.clone().unwrap_or_default();
-                        s.call = Some((words, SystemTime::now()));
+                        s.call = Some((words, crate::clock::now()));
                     }
                     wakes.push(Wake::Call);
                 }

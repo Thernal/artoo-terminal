@@ -9,6 +9,7 @@
 
 mod agents;
 mod bar;
+mod clock;
 mod commands;
 mod comment;
 mod engine;
@@ -42,7 +43,6 @@ use artoo_plugin_sdk::{self as sdk, Meta};
 use page::Page;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::time::SystemTime;
 
 gpui::actions!(
     artoo_terminal,
@@ -553,9 +553,4 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
         })
         .detach();
     })
-}
-
-#[allow(dead_code)]
-fn _now() -> SystemTime {
-    SystemTime::now()
 }

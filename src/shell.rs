@@ -49,6 +49,17 @@ impl User {
     }
 
     pub fn current() -> User {
+        // A snapshot of Artoo's (`ARTOO_SNAPSHOT`) runs zsh as "you" in the picture's own home, as Artoo's HOME says:
+        // the same terminal on every machine, and none of the account's files read or written.
+        if std::env::var_os("ARTOO_SNAPSHOT").is_some()
+            && let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty())
+        {
+            return User {
+                name: "you".into(),
+                home: PathBuf::from(home),
+                shell: PathBuf::from("/bin/zsh"),
+            };
+        }
         // SAFETY: getpwuid_r writes into the buffer we own, and the strings are read before it goes.
         unsafe {
             let mut pw: libc::passwd = std::mem::zeroed();

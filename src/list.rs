@@ -154,7 +154,7 @@ pub fn side(page: &Entity<Page>, width: f32, cx: &mut App) -> Option<AnyElement>
         f
     };
     let captions = folders.len() > 1;
-    let now = SystemTime::now();
+    let now = crate::clock::now();
     let weak = page.downgrade();
     let mut rows: Vec<AnyElement> = Vec::new();
     let mut last_folder: Option<PathBuf> = None;

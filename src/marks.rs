@@ -18,7 +18,6 @@ use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::{icons, px, theme};
 use artoo_plugin_sdk::shell::MenuItem;
 use std::sync::Arc;
-use std::time::SystemTime;
 
 /// The mark whose prompt is on line `line` (any of its lines).
 pub fn of_line(engine: &Engine, line: Line) -> Option<u32> {
@@ -281,7 +280,7 @@ pub fn render_over(
     if let Some((line, id)) = pinned
         && let Some(mk) = mark(id)
     {
-        let now = SystemTime::now();
+        let now = crate::clock::now();
         let state = match (mk.running(), mk.started, mk.ended, mk.exit) {
             (true, Some(s), _, _) => format!("running · {}", ago(s, now)),
             (_, Some(s), Some(e), Some(c)) if c != 0 => format!(

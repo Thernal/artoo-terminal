@@ -331,7 +331,7 @@ impl Store {
             name,
             folder,
             runs: runs.clone(),
-            opened: SystemTime::now(),
+            opened: crate::clock::now(),
             engine: None,
             restored: None,
             news: false,
@@ -388,7 +388,7 @@ impl Store {
                 name: self.fresh_name(root, &self.user.shell_name()),
                 folder: root.to_owned(),
                 runs: None,
-                opened: SystemTime::now(),
+                opened: crate::clock::now(),
                 engine: None,
                 restored: None,
                 news: false,
@@ -694,7 +694,7 @@ impl Store {
         let Some(dir) = data_dir() else {
             return;
         };
-        let now = SystemTime::now();
+        let now = crate::clock::now();
         let mut list: Vec<Value> = Vec::new();
         for t in &self.terminals {
             let stopped = quitting
