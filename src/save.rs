@@ -246,6 +246,9 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
     let opens = div()
         .id("tm-save-opens")
         .flex_1()
+        // Its path cut at its front, its folder's name kept, within the card (the owner, 2026-12-05: it ran over).
+        .min_w_0()
+        .gap(px(6.))
         .h(px(32.))
         .px(px(8.))
         .flex()
@@ -257,7 +260,11 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
         .cursor_pointer()
         .font_family(theme::code_font())
         .text_size(px(13.))
-        .child(div().flex_1().child(home_relative(&form.opens_in)))
+        .child(
+            artoo_plugin_sdk::kit::hover::path("tm-save-opens-path", home_relative(&form.opens_in))
+                .flex_1()
+                .min_w_0(),
+        )
         .child(
             icons::icon("chevron-down")
                 .size(px(13.))
