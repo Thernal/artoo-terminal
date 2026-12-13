@@ -1,16 +1,21 @@
 # Terminal — terminals inside Artoo
 
-An [Artoo](https://github.com/Thernal/artoo) plugin: terminals in each project, as many as you want, each a page of
-its own under Terminal in the menu, beside Inbox, Code, Branches and Merge requests. It opens your own login shell, in
+An [Artoo](https://github.com/Thernal/artoo) plugin: terminals in each project, as many as you want, in pages under
+Terminal in the menu, beside Inbox, Code, Branches and Merge requests. It opens your own login shell, in
 your theme's colours, and adds what a terminal beside your code can know: where each command starts and how it ended,
 which line of output is a file of the project, which program waits for you.
 
 ![A terminal in Artoo: a failed test run, its command's red mark, the pane bar's exit 1](docs/terminal.png)
 
-- **A terminal is a page.** `⌃⌘6` goes back to the terminal you were in; `⌘T` opens a new one, named after your
-  shell or what it runs (`zsh`, `zsh 2`, `gradlew`). The bar: `Terminal › tests`, Find, New terminal, `⋯` (Rename…,
-  Clear, Restart, Save last command…, Close `⌘W`). The pane bar: the folder, the branch, a port a program listens on
-  (a click opens it in the browser), how the last command went and when.
+- **A page holds its terminals as tabs.** A page is named by its branch in Open and the crumbs; its terminals are
+  the bar's tabs, a dot on one that asks for you (orange), failed (red) or has new output (blue). `⌘T`, or `+` at the
+  tabs' end with where it opens and what it runs, adds a terminal as the page's last tab, so the page stays whole;
+  something that stands apart opens a page of its own (Code's Open in, an agent's terminal). A new terminal is named
+  after your shell or what it runs (`zsh`, `zsh 2`, `gradlew`). `⌃⌘6` goes back to the terminal you were in; `▾`
+  shows all terminals. The bar: `Terminal › login-state`, the tabs, Find, `⋯` (New terminal, Rename…, Clear,
+  Restart, Save last command…, Close `⌘W`, which asks before it closes a page of more than one terminal, or one that
+  runs something). The pane bar: the folder a part at a time, the branch, a port a program listens on (a click opens
+  it in the browser), how the last command went and when, the shell.
 - **Your shell, every key of it.** esc, `⇥` and `⌃` letters go to the shell; only Artoo's `⌘` keys stay Artoo's.
   `⌘C` copies and never sends `⌃C`; `⌘V` pastes; `⌘[` leaves. Selection by character, word or line, the right-click
   menu, the mouse for programs that ask for it, 10 000 lines of history.

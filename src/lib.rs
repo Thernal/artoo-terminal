@@ -286,11 +286,11 @@ fn install(cx: &mut App) {
             (
                 Box::new(ShowEnded),
                 Rc::new(move |_, cx| {
-                    let page = told_page.read(cx);
-                    if let Some(id) = page.store.read(cx).told {
-                        let frame = page.frame.clone();
-                        frame.open(store::route(id), cx);
-                    }
+                    told_page.update(cx, |p, cx| {
+                        if let Some(id) = p.store.read(cx).told {
+                            p.open_terminal(id, cx);
+                        }
+                    })
                 }),
             ),
             (
@@ -409,10 +409,15 @@ fn install(cx: &mut App) {
                 path: Rc::new(move |route, _, cx| bar::path(&path_view, route, cx)),
                 screen: |_| Screen::Own,
                 row: Rc::new(move |item: &Route, _: &Route, cx: &App| {
-                    let id = store::id_of(item)?;
+                    // A page's row: its name, what its one terminal runs or the names of its tabs (Design round 82,
+                    // A4).
+                    let page = store::id_of(item)?;
                     let s = row_store.read(cx);
-                    let (name, tip, news) = match s.get(id) {
-                        Some(t) => {
+                    let tabs: Vec<&store::Terminal> = s.tabs(page).collect();
+                    let name = s.page_name(page)?;
+                    let (tip, news) = match tabs.as_slice() {
+                        [] => (String::new(), false),
+                        [t] => {
                             let tip = match t.running() {
                                 Some(m) => format!(
                                     "{} · since {}",
@@ -421,9 +426,15 @@ fn install(cx: &mut App) {
                                 ),
                                 None => t.what(),
                             };
-                            (t.name.clone(), tip, t.news)
+                            (tip, t.news)
                         }
-                        None => (s.name(id)?, String::new(), false),
+                        more => (
+                            more.iter()
+                                .map(|t| t.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(" · "),
+                            more.iter().any(|t| t.news),
+                        ),
                     };
                     Some(ItemRow {
                         icon: icons::icon("terminal")
@@ -480,10 +491,11 @@ fn install(cx: &mut App) {
 /// A terminal's row in the menu beyond its name (round 34, G1, X3): the orange dot of a program asking for you, the
 /// glyph of a long command that ended while it was not on screen.
 fn row_mark(store: &Entity<store::Store>, route: &Route, cx: &App) -> Option<RowMark> {
-    let id = store::id_of(route)?;
+    let page = store::id_of(route)?;
     let s = store.read(cx);
-    let t = s.get(id)?;
-    let call = t.call.as_ref().map(|(words, at)| {
+    // A page's row tells of its tabs': the first that asks for you, the first that ended while away.
+    let call = s.tabs(page).find_map(|t| t.call.as_ref().map(|c| (t, c)));
+    let call = call.map(|(t, (words, at))| {
         let who = t
             .busy()
             .map(|b| store::command_name(&b))
@@ -495,7 +507,7 @@ fn row_mark(store: &Entity<store::Store>, route: &Route, cx: &App) -> Option<Row
         };
         (format!("{who} asks for you"), line)
     });
-    let end = t.away.as_ref().map(|e| {
+    let end = s.tabs(page).find_map(|t| t.away.as_ref()).map(|e| {
         let (title, line) = notify::words(e);
         if e.failed() {
             ("circle-x", theme::removed(), title, line)
@@ -542,9 +554,15 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
                         ("save", _) => save::open_from_mark(p, None, cx),
                         ("comment", _) => comment::open(p, cx),
                         ("close", _) => {
-                            if let Some(id) = p.shown {
-                                p.may_close(id, cx);
+                            if let Some(page) = p.shown.and_then(|id| p.store.read(cx).page_of(id))
+                            {
+                                p.may_close(page, cx);
                             }
+                        }
+                        // Another tab in the page, running what it says (Design round 82, A1).
+                        ("tab", cmd) => {
+                            let cmd = (!cmd.is_empty()).then(|| cmd.replace('+', " "));
+                            p.open_new(None, cmd, None, cx);
                         }
                         _ => {}
                     }

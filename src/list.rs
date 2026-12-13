@@ -4,7 +4,7 @@
 //! they were opened in kept.
 
 use crate::page::{Page, ago, home_relative};
-use crate::store::{self, Terminal};
+use crate::store::Terminal;
 use artoo_plugin_sdk::gpui::{
     AnyElement, App, Context, Entity, FontWeight, KeyDownEvent, MouseButton, Window, div,
     prelude::*,
@@ -108,7 +108,7 @@ impl Page {
             "enter" => {
                 if let Some(id) = self.list.pick {
                     self.list.keys = false;
-                    self.frame.open(store::route(id), cx);
+                    self.open_terminal(id, cx);
                     self.take_keys(cx);
                 }
                 return Typed::Leave;
@@ -279,7 +279,7 @@ pub fn side(page: &Entity<Page>, width: f32, cx: &mut App) -> Option<AnyElement>
                     open.update(cx, |p, cx| {
                         p.list.keys = false;
                         p.list.pick = Some(id);
-                        p.frame.open(store::route(id), cx);
+                        p.open_terminal(id, cx);
                     })
                     .ok();
                 })

@@ -1,12 +1,13 @@
-//! The page bar (Design round 42, L1–L2; round 43): `‹ All terminals ⌘J` in the back button's slot, `Terminal ›
-//! <name>`, then Find, New terminal and `⋯` — Rename…, Clear, Restart, Save last command…, Close ⌘W. The same bar
+//! The page bar (Design round 42, L1–L2; round 43; round 82, A1 and A4): `‹ All terminals ⌘J` in the back button's
+//! slot, `Terminal › <page>`, the page's terminals as its tabs, a dot each, `▾` all terminals and `+` New terminal at
+//! their end, then Find and `⋯` — New terminal ⌘T, Rename…, Clear, Restart, Save last command…, Close ⌘W. The same bar
 //! whether the list is shown or not.
 
 use crate::page::Page;
 use crate::store;
 use artoo_plugin_sdk::core::route::Route;
 use artoo_plugin_sdk::core::storage;
-use artoo_plugin_sdk::gpui::{App, Entity, prelude::*};
+use artoo_plugin_sdk::gpui::{AnyElement, App, Entity, SharedString, div, prelude::*};
 use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::{controls, icons, keys, px, theme};
 use artoo_plugin_sdk::shell::bar::{BarAction, BarBack};
@@ -22,12 +23,12 @@ pub fn name_of(root: &Path, route: &Route, own: &str) -> String {
         .unwrap_or_else(|| own.to_owned())
 }
 
-/// `Terminal › tests`.
+/// `Terminal › login-state`: the page, by its branch.
 pub fn path(page: &Entity<Page>, route: &Route, cx: &App) -> Option<PagePath> {
     let id = store::id_of(route)?;
     let p = page.read(cx);
     let s = p.store.read(cx);
-    let own = s.name(id)?;
+    let own = s.page_name(id)?;
     Some(PagePath {
         up: vec![PathUp::new("Terminal", None)],
         name: name_of(&p.root, route, &own),
@@ -49,7 +50,75 @@ fn icon_button(
         .child(icons::icon(glyph).size(px(14.)).text_color(theme::muted()))
 }
 
-pub fn bar(page: &Entity<Page>, route: Option<&Route>, _: &mut App) -> Option<BarParts> {
+/// The page's terminals as its tabs (Design round 82, A1): the one on screen lit, a dot on each that asks for you
+/// (orange), failed (red) or has new output (blue); `▾` all terminals and `+` New terminal after them (A4b).
+fn tabs(page: &Entity<Page>, route: &Route, cx: &App) -> Option<AnyElement> {
+    let id = store::id_of(route)?;
+    let p = page.read(cx);
+    let s = p.store.read(cx);
+    let front = s.front_of(id);
+    let mut row = div().flex().items_center().gap(px(2.)).min_w_0();
+    for t in s.tabs(id) {
+        let on = front == Some(t.id);
+        let dot = if t.call.is_some() {
+            Some(theme::warning())
+        } else if t.last.as_ref().is_some_and(|e| e.failed()) {
+            Some(theme::removed())
+        } else if t.news {
+            Some(theme::accent())
+        } else {
+            None
+        };
+        let (open, tab) = (page.clone(), t.id);
+        row = row.child(
+            div()
+                .id(SharedString::from(format!("tm-tab-{}", t.id)))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(6.))
+                .h(px(24.))
+                .px(px(8.))
+                .rounded(px(6.))
+                .text_size(px(12.))
+                .cursor_pointer()
+                .when(on, |d| {
+                    d.bg(theme::hover())
+                        .border_1()
+                        .border_color(theme::border())
+                        .text_color(theme::text())
+                })
+                .when(!on, |d| {
+                    d.text_color(theme::muted())
+                        .hover(|s| s.bg(theme::hover()).text_color(theme::text()))
+                })
+                .children(dot.map(|c| div().size(px(6.)).rounded_full().bg(c)))
+                .child(t.name.clone())
+                .tip_two(t.name.clone(), t.what())
+                .on_click(move |_, _, cx| open.update(cx, |p, cx| p.show_tab(tab, cx))),
+        );
+    }
+    let list = page.clone();
+    let new_page = page.clone();
+    Some(
+        row.child(
+            icon_button("tm-all", "chevron-down")
+                .tip_two("All terminals", "⌘J")
+                .on_click(move |_, _, cx| list.update(cx, Page::show_list)),
+        )
+        .child(
+            icon_button("tm-new", "plus")
+                .tip_two("New terminal", "⌘T  · where it opens, what it runs")
+                .on_click(move |e, _, cx| {
+                    let at = e.position();
+                    new_page.update(cx, |p, cx| p.new_menu(at, cx));
+                }),
+        )
+        .into_any_element(),
+    )
+}
+
+pub fn bar(page: &Entity<Page>, route: Option<&Route>, cx: &mut App) -> Option<BarParts> {
     let on = |f: fn(&mut Page, &mut artoo_plugin_sdk::gpui::Context<Page>)| {
         let page = page.clone();
         move |_: &mut artoo_plugin_sdk::gpui::Window, cx: &mut App| page.update(cx, f)
@@ -59,22 +128,6 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, _: &mut App) -> Option<Ba
         keys: "⌘J",
         run: Rc::new(on(Page::show_list)),
     };
-    let new_page = page.clone();
-    let new = BarAction::new(
-        "tm-new",
-        icon_button("tm-new", "plus")
-            .tip_two("New terminal", "⌘T  · ▾ where it opens, what it runs")
-            .on_click(move |e, _, cx| {
-                let at = e.position();
-                new_page.update(cx, |p, cx| p.new_menu(at, cx));
-            }),
-    )
-    .folds(
-        MenuItem::new("New terminal", on(|p, cx| p.open_new(None, None, None, cx)))
-            .icon("plus")
-            .key("⌘T"),
-    )
-    .fold_order(2);
     if route.is_none() {
         // None yet: the space's own page, New terminal its one action (round 33, T1).
         let first = page.clone();
@@ -117,11 +170,15 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, _: &mut App) -> Option<Ba
     .fold_order(1);
     let rename_page = page.clone();
     let more = vec![
+        MenuItem::new("New terminal", on(|p, cx| p.open_new(None, None, None, cx)))
+            .icon("plus")
+            .key("⌘T"),
         MenuItem::new("Rename…", move |_, cx| {
             let p = rename_page.read(cx);
-            let (shown, frame) = (p.shown, p.frame.clone());
-            if let Some(id) = shown {
-                frame.rename_item(store::route(id), cx);
+            let page = p.shown.and_then(|id| p.store.read(cx).page_of(id));
+            let frame = p.frame.clone();
+            if let Some(page) = page {
+                frame.rename_item(store::route(page), cx);
             }
         })
         .icon("pencil"),
@@ -140,7 +197,8 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, _: &mut App) -> Option<Ba
         .key("⌘W"),
     ];
     Some(BarParts {
-        actions: vec![find, new],
+        view: route.and_then(|r| tabs(page, r, cx)),
+        actions: vec![find],
         more,
         back: Some(back),
         ..Default::default()

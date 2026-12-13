@@ -120,7 +120,7 @@ pub fn add_tools(cx: &mut App) {
             if !folder.is_dir() {
                 return Task::ready(Err(format!("{} is no folder", folder.display())));
             }
-            let id = store.update(cx, |s, cx| s.open(root, folder, command, name, cx));
+            let id = store.update(cx, |s, cx| s.open(root, folder, command, name, None, cx));
             let route = store::route(id);
             cx.defer(move |cx| frame.open(route, cx));
             let name = store.read(cx).name(id).unwrap_or_default();

@@ -13,6 +13,7 @@ use artoo_plugin_sdk::gpui::{App, AppContext, Context, Entity, EventEmitter, Glo
 use artoo_plugin_sdk::kit::theme;
 use artoo_plugin_sdk::serde_json::{self, Value, json};
 use artoo_plugin_sdk::shell::Frame;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -27,7 +28,7 @@ const KEPT_LINES: usize = 400;
 /// A command that ran this long and ended while its terminal was not on screen marks its row (round 34, X3).
 pub const LONG: Duration = Duration::from_secs(10);
 
-/// Terminal `id`'s page.
+/// Page `id`'s route: a page of terminals, its tabs (Design round 82, A4), named by the id of the one it opened with.
 pub fn route(id: u32) -> Route {
     Route {
         kind: KIND.into(),
@@ -35,7 +36,7 @@ pub fn route(id: u32) -> Route {
     }
 }
 
-/// The terminal a page of ours is.
+/// The page of terminals a route of ours is.
 pub fn id_of(route: &Route) -> Option<u32> {
     if route.kind != KIND {
         return None;
@@ -79,6 +80,8 @@ pub struct Restored {
 /// One terminal.
 pub struct Terminal {
     pub id: u32,
+    /// The page it is a tab of: the id of the page's first terminal (Design round 82, A4).
+    pub page: u32,
     /// The project it belongs to: the tab's repository.
     pub root: PathBuf,
     /// What it was opened to run, numbered when two share it (`zsh 2`).
@@ -109,8 +112,9 @@ pub struct Terminal {
 }
 
 impl Terminal {
+    /// Its page's route.
     pub fn route(&self) -> Route {
-        route(self.id)
+        route(self.page)
     }
 
     /// The folder its shell is in now: as the shell said, else where it opened.
@@ -183,6 +187,7 @@ pub enum Changed {
 #[derive(Clone, Debug)]
 pub struct Kept {
     pub id: u32,
+    pub page: u32,
     pub root: PathBuf,
     pub name: String,
     pub folder: PathBuf,
@@ -203,6 +208,8 @@ pub struct Store {
     frames: Vec<(PathBuf, Rc<dyn Frame>)>,
     /// The terminal the last notice told of: what its Show opens.
     pub told: Option<u32>,
+    /// Each page's tab on screen, by the page's id.
+    front: HashMap<u32, u32>,
     _ports: Option<Task<()>>,
 }
 
@@ -226,6 +233,7 @@ pub fn get(cx: &mut App) -> Entity<Store> {
             user: User::current(),
             frames: Vec::new(),
             told: None,
+            front: HashMap::new(),
             _ports: None,
         };
         s._ports = Some(s.poll_ports(cx));
@@ -306,17 +314,22 @@ impl Store {
     }
 
     /// A new terminal in `root`, its shell in `folder`, `runs` typed once it is at its prompt, named `name` or after
-    /// what it runs. Its id.
+    /// what it runs: the last tab of page `page`, or a page of its own. Its id.
     pub fn open(
         &mut self,
         root: PathBuf,
         folder: PathBuf,
         runs: Option<String>,
         name: Option<String>,
+        page: Option<u32>,
         cx: &mut Context<Self>,
     ) -> u32 {
         let id = self.next;
         self.next += 1;
+        let page = page
+            .filter(|p| self.terminals.iter().any(|t| t.page == *p))
+            .unwrap_or(id);
+        self.front.insert(page, id);
         let base = name.unwrap_or_else(|| match &runs {
             Some(cmd) => command_name(cmd),
             None => self.user.shell_name(),
@@ -324,6 +337,7 @@ impl Store {
         let name = self.fresh_name(&root, &base);
         let mut t = Terminal {
             id,
+            page,
             root,
             name,
             folder,
@@ -358,6 +372,7 @@ impl Store {
         let mut t = match kept.map(|i| self.kept.remove(i)) {
             Some(k) => Terminal {
                 id,
+                page: k.page,
                 root: k.root,
                 name: k.name,
                 folder: k.folder,
@@ -381,6 +396,7 @@ impl Store {
             },
             None => Terminal {
                 id,
+                page: id,
                 root: root.to_owned(),
                 name: self.fresh_name(root, &self.user.shell_name()),
                 folder: root.to_owned(),
@@ -403,6 +419,57 @@ impl Store {
         self.terminals.push(t);
         self.save(false);
         cx.emit(Changed::List);
+    }
+
+    /// Page `page` of `root` as a tab asks for it: its terminals kept from the last run brought back, one new shell
+    /// when it has none.
+    pub fn ensure_page(&mut self, root: &Path, page: u32, cx: &mut Context<Self>) {
+        let kept: Vec<u32> = (self.kept.iter())
+            .filter(|k| k.page == page && k.root == root)
+            .map(|k| k.id)
+            .collect();
+        for id in kept {
+            self.ensure(root, id, cx);
+        }
+        if !self.terminals.iter().any(|t| t.page == page) {
+            self.ensure(root, page, cx);
+        }
+    }
+
+    /// Page `page`'s terminals, its tabs, in the order they were opened.
+    pub fn tabs(&self, page: u32) -> impl Iterator<Item = &Terminal> {
+        self.terminals.iter().filter(move |t| t.page == page)
+    }
+
+    /// The page terminal `id` is a tab of, running or kept.
+    pub fn page_of(&self, id: u32) -> Option<u32> {
+        (self.get(id).map(|t| t.page)).or_else(|| self.kept(id).map(|k| k.page))
+    }
+
+    /// Page `page`'s tab on screen: the one last brought to the front, else its first.
+    pub fn front_of(&self, page: u32) -> Option<u32> {
+        (self.front.get(&page).copied())
+            .filter(|id| self.get(*id).is_some_and(|t| t.page == page))
+            .or_else(|| self.tabs(page).next().map(|t| t.id))
+    }
+
+    /// Terminal `id` brought to the front of its page: the route to open for it.
+    pub fn bring(&mut self, id: u32) -> Route {
+        let page = self.page_of(id).unwrap_or(id);
+        self.front.insert(page, id);
+        route(page)
+    }
+
+    /// Page `page`'s name, as Open and the crumbs say it (Design round 82, A4): its branch's last part, as the first
+    /// of its tabs read it, else its first terminal's name.
+    pub fn page_name(&self, page: u32) -> Option<String> {
+        let first = self.tabs(page).next();
+        let branch = (self.tabs(page))
+            .find_map(|t| t.branch.as_ref().and_then(|(_, b)| b.clone()))
+            .map(|b| b.rsplit('/').next().unwrap_or(&b).to_owned());
+        branch
+            .or_else(|| first.map(|t| t.name.clone()))
+            .or_else(|| self.kept(page).map(|k| k.name.clone()))
     }
 
     /// Restart: terminal `id`'s shell stopped and a new one started in its place, what it was opened to run typed
@@ -502,6 +569,9 @@ impl Store {
         let Some(t) = self.get(id) else {
             return false;
         };
+        if self.front_of(t.page) != Some(id) {
+            return false;
+        }
         let route = t.route();
         (self.frames.iter())
             .filter(|(root, _)| *root == t.root)
@@ -575,14 +645,18 @@ impl Store {
             t.write(&format!("{cmd}\r"));
         }
         if exit {
-            // The shell ended (`exit`): its page closes, as a terminal's tab does.
-            let route = t.route();
-            for (r, f) in &self.frames {
-                if *r == root {
-                    f.close_item(route.clone(), cx);
-                }
-            }
+            // The shell ended (`exit`): its tab goes, its page with it when it was the page's last (Design round 82, A4).
+            let (route, page) = (t.route(), t.page);
             self.drop_terminal(id);
+            if self.tabs(page).next().is_none() {
+                for (r, f) in &self.frames {
+                    if *r == root {
+                        f.close_item(route.clone(), cx);
+                    }
+                }
+            } else {
+                self.redraw(&root, cx);
+            }
             cx.emit(Changed::List);
             return false;
         }
@@ -706,6 +780,7 @@ impl Store {
             }
             list.push(json!({
                 "id": t.id,
+                "page": t.page,
                 "root": t.root,
                 "name": t.name,
                 "folder": t.here(),
@@ -720,6 +795,7 @@ impl Store {
         for k in &self.kept {
             list.push(json!({
                 "id": k.id,
+                "page": k.page,
                 "root": k.root,
                 "name": k.name,
                 "folder": k.folder,
@@ -820,8 +896,10 @@ fn read_kept() -> (Vec<Kept>, u32) {
     let kept: Vec<Kept> = (v["terminals"].as_array().cloned().unwrap_or_default())
         .iter()
         .filter_map(|t| {
+            let id = t["id"].as_u64()? as u32;
             Some(Kept {
-                id: t["id"].as_u64()? as u32,
+                id,
+                page: t["page"].as_u64().map_or(id, |p| p as u32),
                 root: PathBuf::from(t["root"].as_str()?),
                 name: t["name"].as_str()?.to_owned(),
                 folder: PathBuf::from(t["folder"].as_str()?),

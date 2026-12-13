@@ -75,7 +75,9 @@ pub fn add_place(cx: &mut App) {
         tool: None,
         route: Rc::new(|data: &str| {
             let v: Value = serde_json::from_str(data).ok()?;
-            Some(store::route(v["id"].as_u64()? as u32))
+            // Its page: a comment written before pages held tabs names its terminal alone, which was its page.
+            let id = v["page"].as_u64().or_else(|| v["id"].as_u64())?;
+            Some(store::route(id as u32))
         }),
     };
     if let Err(why) = places::add(cx, kind) {
@@ -227,6 +229,7 @@ impl Page {
         let lines = (card.to.0 - card.from.0 + 1).max(1) as usize;
         let data = json!({
             "id": t.id,
+            "page": t.page,
             "terminal": t.name,
             "lines": lines,
             "command": card.command,
