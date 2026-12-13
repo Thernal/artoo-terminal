@@ -6,13 +6,13 @@
 use crate::page::{Page, ago, home_relative};
 use crate::store::Terminal;
 use artoo_plugin_sdk::gpui::{
-    AnyElement, App, Context, Entity, FontWeight, KeyDownEvent, MouseButton, Window, div,
-    prelude::*,
+    AnyElement, App, Context, Entity, FontWeight, KeyDownEvent, MouseButton, Pixels, Point, Window,
+    div, prelude::*,
 };
 use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::input::{self, Area, Edit};
 use artoo_plugin_sdk::kit::{icons, px, theme};
-use artoo_plugin_sdk::shell::{Typed, input_box};
+use artoo_plugin_sdk::shell::{MenuItem, Typed, input_box};
 use std::path::PathBuf;
 use std::time::SystemTime;
 
@@ -72,6 +72,46 @@ impl Page {
             })
             .map(|t| t.id)
             .collect()
+    }
+
+    /// `▾` at the tabs' end, or `+N` past the tabs that fit (Design round 82, C1 and C2): the project's terminals as a
+    /// menu, each with what it runs under its name, how long since it last did something, and what it asks of you;
+    /// the one on screen ticked; Find a terminal… the list.
+    pub fn all_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let s = self.store.read(cx);
+        let now = crate::clock::now();
+        let weak = cx.weak_entity();
+        let items: Vec<MenuItem> = (s.of(&self.root))
+            .map(|t| {
+                let (id, weak) = (t.id, weak.clone());
+                let when = (t.running().and_then(|m| m.started))
+                    .or_else(|| t.last.as_ref().map(|e| e.ended))
+                    .unwrap_or(t.opened);
+                let item = MenuItem::new(t.name.clone(), move |_, cx| {
+                    weak.update(cx, |p, cx| p.open_terminal(id, cx)).ok();
+                })
+                .icon("terminal")
+                .under(t.what())
+                .quiet(ago(when, now))
+                .checked(self.shown == Some(id));
+                match (&t.call, &t.last) {
+                    (Some(_), _) => item.note("bell", "Asks for you"),
+                    (None, Some(e)) if e.failed() => {
+                        item.note("circle-x", format!("exit {}", e.exit.unwrap_or(1)))
+                    }
+                    _ => item,
+                }
+            })
+            .collect();
+        let list = weak.clone();
+        let find = vec![
+            MenuItem::new("Find a terminal…", move |_, cx| {
+                list.update(cx, |p, cx| p.show_list(cx)).ok();
+            })
+            .icon("search")
+            .key("⌘J"),
+        ];
+        self.frame.menu(at, vec![items, find], cx);
     }
 
     /// `‹ All terminals` (⌘J's list): the side panel shown, its keys on the terminal on screen.

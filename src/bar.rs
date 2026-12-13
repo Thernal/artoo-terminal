@@ -39,6 +39,9 @@ pub fn path(page: &Entity<Page>, route: &Route, cx: &App) -> Option<PagePath> {
     })
 }
 
+/// How many tabs the bar holds before the rest fold into `+N`.
+const FITS: usize = 6;
+
 fn icon_button(
     id: &'static str,
     glyph: &'static str,
@@ -58,7 +61,18 @@ fn tabs(page: &Entity<Page>, route: &Route, cx: &App) -> Option<AnyElement> {
     let s = p.store.read(cx);
     let front = s.front_of(id);
     let mut row = div().flex().items_center().gap(px(2.)).min_w_0();
-    for t in s.tabs(id) {
+    // The tabs that fit, the one on screen always among them; the rest a `+N` that opens all terminals (Design round
+    // 82, C2).
+    let all: Vec<&store::Terminal> = s.tabs(id).collect();
+    let mut shown: Vec<&store::Terminal> = all.iter().take(FITS).copied().collect();
+    if let Some(f) = all.iter().find(|t| Some(t.id) == front)
+        && !shown.iter().any(|t| t.id == f.id)
+    {
+        shown.pop();
+        shown.push(f);
+    }
+    let more = all.len().saturating_sub(shown.len());
+    for t in shown {
         let on = front == Some(t.id);
         let dot = if t.call.is_some() {
             Some(theme::warning())
@@ -98,13 +112,33 @@ fn tabs(page: &Entity<Page>, route: &Route, cx: &App) -> Option<AnyElement> {
                 .on_click(move |_, _, cx| open.update(cx, |p, cx| p.show_tab(tab, cx))),
         );
     }
-    let list = page.clone();
+    let (list, rest) = (page.clone(), page.clone());
     let new_page = page.clone();
+    if more > 0 {
+        row = row.child(
+            controls::bar_button("tm-more", "", "", false)
+                .px(px(8.))
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme::muted())
+                        .child(format!("+{more}")),
+                )
+                .tip_two(format!("{more} more terminals"), "All terminals ⌘J")
+                .on_click(move |e, _, cx| {
+                    let at = e.position();
+                    rest.update(cx, |p, cx| p.all_menu(at, cx));
+                }),
+        );
+    }
     Some(
         row.child(
             icon_button("tm-all", "chevron-down")
                 .tip_two("All terminals", "⌘J")
-                .on_click(move |_, _, cx| list.update(cx, Page::show_list)),
+                .on_click(move |e, _, cx| {
+                    let at = e.position();
+                    list.update(cx, |p, cx| p.all_menu(at, cx));
+                }),
         )
         .child(
             icon_button("tm-new", "plus")
