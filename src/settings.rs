@@ -26,6 +26,7 @@ pub fn section() -> Section {
     Section {
         id: SECTION,
         title: "Terminal",
+        icon: "terminal",
         order: 70,
     }
 }
