@@ -30,6 +30,7 @@ pub fn path(page: &Entity<Page>, route: &Route, cx: &App) -> Option<PagePath> {
     let s = p.store.read(cx);
     let own = s.page_name(id)?;
     Some(PagePath {
+        lead: None,
         up: vec![PathUp::new("Terminal", None)],
         name: name_of(&p.root, route, &own),
         mono: false,
@@ -176,6 +177,7 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, cx: &mut App) -> Option<B
         );
         return Some(BarParts {
             path: Some(PagePath {
+                lead: None,
                 up: Vec::new(),
                 name: "Terminal".into(),
                 mono: false,

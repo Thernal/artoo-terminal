@@ -515,7 +515,9 @@ fn row_mark(store: &Entity<store::Store>, route: &Route, cx: &App) -> Option<Row
             ("circle-check", theme::added(), title, line)
         }
     });
-    (call.is_some() || end.is_some()).then_some(RowMark { call, end })
+    // A page of several terminals says how many at its row's end (Design round 82, A4b).
+    let count = Some(s.tabs(page).count()).filter(|n| *n > 1);
+    (call.is_some() || end.is_some() || count.is_some()).then_some(RowMark { call, end, count })
 }
 
 /// `terminal:` the space; `terminal:new=<command>` a terminal running it; then, `&` after it, `find=<text>`, `list`,

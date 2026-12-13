@@ -970,8 +970,7 @@ impl Page {
             )
         };
         let (cancel, stop) = (cx.weak_entity(), cx.weak_entity());
-        // Linear's alert: in the middle of the pane, the terminals dimmed behind it (Design round 82, A3 and A4c). The
-        // shade is drawn here until the plugin builds with an SDK that has `theme::scrim`.
+        // Linear's alert: in the middle of the pane, the terminals dimmed behind it (Design round 82, A3 and A4c).
         Some(
             div()
                 .id("tm-close-shade")
@@ -981,7 +980,7 @@ impl Page {
                 .flex()
                 .items_center()
                 .justify_center()
-                .bg(artoo_plugin_sdk::gpui::black().opacity(0.4))
+                .bg(theme::scrim())
                 .child(
                     div()
                         .id("tm-close")
