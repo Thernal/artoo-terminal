@@ -14,7 +14,7 @@ use artoo_plugin_sdk::gpui::{
 };
 use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::input::{self, Area, Edit};
-use artoo_plugin_sdk::kit::{controls, icons, px, theme};
+use artoo_plugin_sdk::kit::{icons, px, theme};
 use artoo_plugin_sdk::serde_json::{self, Value, json};
 use artoo_plugin_sdk::shell::{MenuItem, Toast, Typed, input_box};
 use std::path::Path;
@@ -335,6 +335,11 @@ impl Page {
 }
 
 /// The card, under the lines it is on.
+/// `c` at opacity `a`: a chip's wash in a colour of the theme.
+fn tint(c: gpui::Rgba, a: f32) -> gpui::Hsla {
+    gpui::Hsla::from(c).opacity(a)
+}
+
 pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<AnyElement> {
     let card = page.comment.as_ref()?;
     let m = page.metrics?;
@@ -350,7 +355,8 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
     let lines = (card.to.0 - card.from.0 + 1).max(1) as usize;
     let chat = page.chat_of(cx);
     let weak = cx.weak_entity();
-    let (menu, send) = (weak.clone(), weak.clone());
+    let (menu, send, cancel) = (weak.clone(), weak.clone(), weak.clone());
+    // The chat it goes to a chip in the agent's colour, as the request's composer has it (Design round 75, B2).
     let session = div()
         .id("tm-comment-chat")
         .flex()
@@ -359,8 +365,11 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
         .px(px(6.))
         .h(px(22.))
         .rounded(px(5.))
+        .border_1()
+        .border_color(tint(theme::agent(), 0.35))
+        .bg(tint(theme::agent(), 0.12))
         .cursor_pointer()
-        .hover(|s| s.bg(theme::hover()))
+        .hover(|s| s.bg(tint(theme::agent(), 0.2)))
         .child(icons::icon("bot").size(px(12.)).text_color(theme::agent()))
         .child(
             div()
@@ -411,50 +420,104 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
                     .border_color(theme::island_border())
                     .bg(theme::panel())
                     .shadow_lg()
+                    // Chips for what it quotes and the chat it goes to (Design round 75, B2).
                     .child(
                         div()
-                            .h(px(34.))
-                            .px(px(12.))
+                            .px(px(10.))
+                            .pt(px(8.))
                             .flex()
                             .items_center()
-                            .gap(px(8.))
-                            .border_b_1()
-                            .border_color(theme::island_border())
-                            .child(
-                                icons::icon("message")
-                                    .size(px(13.))
-                                    .text_color(theme::agent()),
-                            )
+                            .gap(px(6.))
                             .child(
                                 div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .px(px(6.))
+                                    .h(px(22.))
+                                    .rounded(px(5.))
+                                    .border_1()
+                                    .border_color(theme::border())
                                     .text_size(px(12.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(theme::text())
-                                    .child(name),
+                                    .child(
+                                        icons::icon("terminal")
+                                            .size(px(12.))
+                                            .text_color(theme::muted()),
+                                    )
+                                    .child(div().text_color(theme::text()).child(name))
+                                    .child(
+                                        div()
+                                            .text_color(theme::muted())
+                                            .child(format!("· {}", lines_words(lines))),
+                                    ),
                             )
-                            .child(
-                                div()
-                                    .text_size(px(12.))
-                                    .text_color(theme::muted())
-                                    .child(lines_words(lines)),
-                            )
-                            .child(div().flex_1())
                             .child(session),
                     )
                     .child(
                         div()
                             .px(px(12.))
                             .py(px(8.))
+                            .text_size(px(13.))
+                            .min_h(px(40.))
+                            .child(field),
+                    )
+                    // × and Send at its foot, Send in the agent's colour.
+                    .child(
+                        div()
+                            .px(px(10.))
+                            .pb(px(8.))
                             .flex()
-                            .items_end()
-                            .gap(px(10.))
-                            .child(div().flex_1().min_w_0().text_size(px(13.)).child(field))
+                            .items_center()
+                            .justify_end()
+                            .gap(px(6.))
                             .child(
-                                controls::bar_button("tm-comment-send", "Send", "", true).on_click(
-                                    move |_, _, cx| {
+                                div()
+                                    .id("tm-comment-cancel")
+                                    .size(px(24.))
+                                    .rounded(px(5.))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(theme::hover()))
+                                    .child(
+                                        icons::icon("x").size(px(13.)).text_color(theme::muted()),
+                                    )
+                                    .tip_two("Cancel", "esc")
+                                    .on_click(move |_, _, cx| {
+                                        cancel
+                                            .update(cx, |p, cx| {
+                                                p.comment = None;
+                                                cx.notify()
+                                            })
+                                            .ok();
+                                    }),
+                            )
+                            .child(
+                                div()
+                                    .id("tm-comment-send")
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(5.))
+                                    .h(px(24.))
+                                    .px(px(10.))
+                                    .rounded(px(5.))
+                                    .bg(theme::agent())
+                                    .text_size(px(12.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme::on_accent())
+                                    .cursor_pointer()
+                                    .hover(|s| s.opacity(0.9))
+                                    .child(
+                                        icons::icon("send")
+                                            .size(px(12.))
+                                            .text_color(theme::on_accent()),
+                                    )
+                                    .child("Send")
+                                    .tip_two("Send to Claude", "⌘↵")
+                                    .on_click(move |_, _, cx| {
                                         send.update(cx, |p, cx| p.send_comment(cx)).ok();
-                                    },
-                                ),
+                                    }),
                             ),
                     ),
                 INPUT,
