@@ -289,13 +289,11 @@ pub fn render_bar(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
         div()
             .id(id)
             .flex_none()
-            .size(px(28.))
+            .size(px(22.))
             .flex()
             .items_center()
             .justify_center()
             .rounded(px(ROW_RADIUS))
-            .border_1()
-            .border_color(theme::island_border())
             .cursor_pointer()
             .hover(|s| s.bg(theme::hover()))
             .child(icons::icon(glyph).size(px(14.)).text_color(theme::muted()))
@@ -309,7 +307,7 @@ pub fn render_bar(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
         (_, 0, _) if find.query.is_empty() => (String::new(), String::new()),
         (_, 0, _) => ("No matches".to_owned(), String::new()),
         (_, n, Some(i)) => (
-            format!("{}/{n}", i + 1),
+            format!("{} of {n}", i + 1),
             keys::text(&format!("{} of {n} · ↵ next, ⇧↵ previous", i + 1)).into_owned(),
         ),
         (_, n, None) => (n.to_string(), String::new()),
@@ -341,6 +339,8 @@ pub fn render_bar(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
                     .bg(theme::editor())
                     .border_b_1()
                     .border_color(theme::island_border())
+                    // A bar under the head, its field flush with it; the count, the arrows, the options and the
+                    // close after it, quiet (Design round 82, B3).
                     .child(
                         div()
                             .flex_1()
@@ -348,19 +348,46 @@ pub fn render_bar(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
                             .flex()
                             .items_center()
                             .gap_2()
-                            .h(px(26.))
-                            .px_2()
-                            .rounded(px(ROW_RADIUS))
-                            .border_2()
-                            .border_color(theme::focus())
-                            .bg(theme::base())
+                            .h(px(24.))
                             .cursor_text()
                             .child(
                                 icons::icon("search")
                                     .size(px(14.))
                                     .text_color(theme::faint()),
                             )
-                            .child(div().flex_1().min_w_0().child(field))
+                            .child(div().flex_1().min_w_0().child(field)),
+                    )
+                    .child(
+                        div()
+                            .id("tm-find-count")
+                            .flex_none()
+                            .text_size(px(12.))
+                            .text_color(if missed {
+                                theme::removed()
+                            } else {
+                                theme::faint()
+                            })
+                            .child(count)
+                            .when(!tip.is_empty(), |d| d.tip(tip)),
+                    )
+                    .child(square(
+                        "tm-find-up",
+                        "arrow-up",
+                        keys::text("Previous  ⇧↵").into_owned(),
+                        |p, cx| p.step_find(false, cx),
+                    ))
+                    .child(square(
+                        "tm-find-down",
+                        "arrow-down",
+                        keys::text("Next  ↵").into_owned(),
+                        |p, cx| p.step_find(true, cx),
+                    ))
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.))
                             .child(option(
                                 "tm-find-case",
                                 "Aa",
@@ -386,31 +413,6 @@ pub fn render_bar(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
                                 |f| f.regex = !f.regex,
                             )),
                     )
-                    .child(
-                        div()
-                            .id("tm-find-count")
-                            .flex_none()
-                            .text_size(px(12.))
-                            .text_color(if missed {
-                                theme::removed()
-                            } else {
-                                theme::muted()
-                            })
-                            .child(count)
-                            .when(!tip.is_empty(), |d| d.tip(tip)),
-                    )
-                    .child(square(
-                        "tm-find-up",
-                        "arrow-up",
-                        keys::text("Previous  ⇧↵").into_owned(),
-                        |p, cx| p.step_find(false, cx),
-                    ))
-                    .child(square(
-                        "tm-find-down",
-                        "arrow-down",
-                        keys::text("Next  ↵").into_owned(),
-                        |p, cx| p.step_find(true, cx),
-                    ))
                     .child(square(
                         "tm-find-x",
                         "x",
