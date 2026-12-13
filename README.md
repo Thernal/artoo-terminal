@@ -44,7 +44,7 @@ which line of output is a file of the project, which program waits for you.
 ## Install
 
 In Artoo, Settings → Plugins → Discover → Terminal → Install. Terminal appears in the menu after Merge requests (and
-Tasks). It needs Artoo 2.1.0 or later, the first with the terminal's hooks, on macOS; Windows and Linux follow when
+Tasks). It needs Artoo 2.2.0 or later (plugin SDK 4), on macOS; Windows and Linux follow when
 Artoo's plugins run there.
 
 ## Setting it up

@@ -1,7 +1,7 @@
 # Terminals inside Artoo: each a page of its own in a project, with your shell, your commands and the marks between them.
 [package]
 name = "artoo-terminal"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/Thernal/artoo-terminal"
