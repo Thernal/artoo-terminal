@@ -676,7 +676,8 @@ impl Page {
             .child(controls::empty_state(
                 "terminal",
                 format!("No terminals in {}", self.project()),
-                String::new(),
+                // Why, as Linear's empty states say it; New terminal is the bar's (Design round 82, A2).
+                "A terminal opens in the repository, on its branch.".into(),
                 None,
             ))
             .into_any_element()
