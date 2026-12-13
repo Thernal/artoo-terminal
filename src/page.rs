@@ -32,9 +32,6 @@ const PAD_X: f32 = 14.;
 const PAD_TOP: f32 = 10.;
 const GUTTER: f32 = 10.;
 
-/// How many times the keys' line shows, the first times the screen takes the keys.
-const KEYS_TIMES: u32 = 5;
-
 pub struct Page {
     pub store: Entity<Store>,
     pub frame: Rc<dyn Frame>,
@@ -66,8 +63,6 @@ pub struct Page {
     pub list: crate::list::List,
     /// The space's own page went back to a terminal once (`go_back`).
     went_back: bool,
-    /// The keys' line was counted for this time the screen took the keys.
-    keys_counted: bool,
     _subs: Vec<Subscription>,
 }
 
@@ -108,7 +103,6 @@ impl Page {
             comment: None,
             save: None,
             list: crate::list::List::default(),
-            keys_counted: false,
             went_back: true,
             _subs: subs,
         }
@@ -210,17 +204,12 @@ impl Page {
         }
         self.frame.take_keyboard(INPUT, cx);
         self.focused = true;
-        if !self.keys_counted {
-            self.keys_counted = true;
-            self.store.update(cx, |s, _| s.keys_seen());
-        }
         cx.notify();
     }
 
     /// The screen let the keys go: a click elsewhere, another page, ⌘K.
     pub fn left(&mut self, cx: &mut Context<Self>) {
         self.focused = false;
-        self.keys_counted = false;
         self.cmd = false;
         self.link = None;
         cx.notify();
@@ -659,7 +648,7 @@ impl Page {
 
     /// The pane bar (round 33, T1): the folder and the branch at its start; the port, the last command's state and its
     /// time at its end.
-    fn render_pane_bar(&self, t: &Terminal) -> AnyElement {
+    fn render_pane_bar(&self, t: &Terminal, shell: String) -> AnyElement {
         let here = t.here();
         let branch = match &t.branch {
             Some((f, b)) if *f == here => b.clone(),
@@ -684,22 +673,19 @@ impl Page {
                     .size(px(13.))
                     .text_color(theme::muted()),
             )
-            .child(
-                div()
-                    .font_family(mono.clone())
-                    .text_size(px(12.))
-                    .text_color(theme::muted())
-                    .whitespace_nowrap()
-                    .overflow_hidden()
-                    .child(home_relative(&here)),
-            )
+            .child(path_parts(&home_relative(&here), mono.clone()))
             .tip_two(home_relative(&here), "The folder the shell is in");
+        // The branch a chip (Design round 75, B1).
         let branch = branch.map(|b| {
             div()
                 .flex()
                 .items_center()
                 .gap(px(5.))
                 .min_w_0()
+                .h(px(20.))
+                .px(px(6.))
+                .rounded(px(5.))
+                .bg(theme::hover())
                 .child(
                     icons::icon("branch")
                         .size(px(13.))
@@ -764,7 +750,19 @@ impl Page {
             .child(div().flex_1())
             .children(port)
             .child(state)
-            .child(quiet(String::new()))
+            // The shell at the bar's right end (Design round 75, B1).
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .child(
+                        icons::icon("terminal")
+                            .size(px(12.))
+                            .text_color(theme::faint()),
+                    )
+                    .child(quiet(shell)),
+            )
             .into_any_element()
     }
 
@@ -827,7 +825,7 @@ impl Page {
         }
     }
 
-    /// The keys' line, the first times the screen has the keys (round 33, K1).
+    /// The keys' line, while the screen has the keys and ⌘ is held (Design round 82, B4).
     fn render_keys(&self) -> AnyElement {
         let cap = |spec: &'static str, words: &'static str| {
             div()
@@ -1018,6 +1016,45 @@ fn view_point(engine: &Engine, pt: Point) -> Point {
     Point::new(Line(pt.line.0 + offset), pt.column)
 }
 
+/// A folder's path as the terminal's bar draws it (Design round 75, B1): `~ / Desktop / Projects / … / payments-service`,
+/// its parts a slash apart, the middle ones cut to … past four, the last bold.
+fn path_parts(path: &str, mono: gpui::SharedString) -> gpui::Div {
+    let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    if path.starts_with('/') {
+        parts.insert(0, "/");
+    }
+    if parts.len() > 5 {
+        let last = parts.len() - 1;
+        parts = [&parts[..3], &["…"], &parts[last..]].concat();
+    }
+    let last = parts.len().saturating_sub(1);
+    let mut row = div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .min_w_0()
+        .font_family(mono)
+        .text_size(px(12.))
+        .whitespace_nowrap()
+        .overflow_hidden();
+    let mut after_root = false;
+    for (i, part) in parts.into_iter().enumerate() {
+        if i > 0 && !after_root {
+            row = row.child(div().text_color(theme::faint()).child("/"));
+        }
+        row = row.child(if i == last {
+            div()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(theme::text())
+                .child(part.to_owned())
+        } else {
+            div().text_color(theme::muted()).child(part.to_owned())
+        });
+        after_root = part == "/";
+    }
+    row
+}
+
 /// `~/payments-service`.
 pub fn home_relative(path: &Path) -> String {
     let home = crate::shell::User::home();
@@ -1094,9 +1131,10 @@ impl Render for Page {
         // The branch read again when the folder changed.
         let here = t.here();
         let stale = !matches!(&t.branch, Some((f, _)) if *f == here);
-        let keys_line = self.focused && s.keys_shown <= KEYS_TIMES;
+        // How to leave while ⌘ is held, never at rest (Design rounds 76 and 82, B4).
+        let keys_line = self.focused && self.cmd;
         let restored = t.restored.clone();
-        let bar = self.render_pane_bar(t);
+        let bar = self.render_pane_bar(t, s.user.shell_name());
         if stale {
             let branch = store::branch_of(&here);
             self.store.update(cx, |s, _| {

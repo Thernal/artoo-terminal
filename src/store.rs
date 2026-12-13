@@ -201,8 +201,6 @@ pub struct Store {
     pub user: User,
     /// Each tab's frame, with its repository: what is on screen there, its menu redrawn.
     frames: Vec<(PathBuf, Rc<dyn Frame>)>,
-    /// How many times the keys' line was shown (round 33, K1: the first times).
-    pub keys_shown: u32,
     /// The terminal the last notice told of: what its Show opens.
     pub told: Option<u32>,
     _ports: Option<Task<()>>,
@@ -220,14 +218,13 @@ pub fn get(cx: &mut App) -> Entity<Store> {
         return shared.0.clone();
     }
     let store = cx.new(|cx| {
-        let (kept, next, keys_shown) = read_kept();
+        let (kept, next) = read_kept();
         let mut s = Store {
             terminals: Vec::new(),
             kept,
             next,
             user: User::current(),
             frames: Vec::new(),
-            keys_shown,
             told: None,
             _ports: None,
         };
@@ -735,7 +732,6 @@ impl Store {
         }
         let all = json!({
             "next": self.next,
-            "keys_shown": self.keys_shown,
             "terminals": list,
         });
         let _ = std::fs::create_dir_all(&dir);
@@ -743,12 +739,6 @@ impl Store {
             dir.join("terminals.json"),
             serde_json::to_string_pretty(&all).unwrap_or_default(),
         );
-    }
-
-    /// The keys' line was shown once more.
-    pub fn keys_seen(&mut self) {
-        self.keys_shown += 1;
-        self.save(false);
     }
 }
 
@@ -821,8 +811,8 @@ fn ended_of(v: &Value) -> Option<Ended> {
     })
 }
 
-/// What was kept: the terminals, the next id, how many times the keys' line was shown, the notification's switch.
-fn read_kept() -> (Vec<Kept>, u32, u32) {
+/// What was kept: the terminals and the next id.
+fn read_kept() -> (Vec<Kept>, u32) {
     let text = data_dir()
         .and_then(|d| std::fs::read_to_string(d.join("terminals.json")).ok())
         .unwrap_or_default();
@@ -845,7 +835,7 @@ fn read_kept() -> (Vec<Kept>, u32, u32) {
         .collect();
     let next = (v["next"].as_u64().unwrap_or(1) as u32)
         .max(kept.iter().map(|k| k.id + 1).max().unwrap_or(1));
-    (kept, next, v["keys_shown"].as_u64().unwrap_or(0) as u32)
+    (kept, next)
 }
 
 /// The branch checked out where `folder` is: its repository's HEAD, a worktree's own.
