@@ -283,18 +283,12 @@ pub fn render_tip(found: &Found, m: Metrics, gutter: f32, offset: usize) -> AnyE
     let row = found.line.0 + offset as i32;
     let x = 14. + gutter + found.start as f32 * m.cell_w;
     let y = 36. + 10. + (row + 1) as f32 * m.cell_h + 2.;
-    div()
+    // The kit's tooltip box: the floating surface, its hairline and depth.
+    artoo_plugin_sdk::kit::components::tooltip_box()
         .absolute()
         .left(gpui::px(x))
         .top(gpui::px(y))
         .max_w(gpui::px(560.))
-        .px(px(8.))
-        .py(px(5.))
-        .rounded(px(6.))
-        .bg(theme::panel())
-        .border_1()
-        .border_color(theme::island_border())
-        .shadow_md()
         .flex()
         .flex_col()
         .gap(px(2.))

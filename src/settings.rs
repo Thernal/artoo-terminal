@@ -234,21 +234,9 @@ impl Settings {
         let field = |n: usize, text: &str, area: &Area| {
             let (weak, owner) = (weak.clone(), weak.clone());
             let on = e.field == n;
-            div()
-                .id(("tm-set-field", n))
+            // The kit's field, a form's 32: its edge the accent while it has the keyboard.
+            artoo_plugin_sdk::kit::components::field_frame(("tm-set-field", n), on, 32.)
                 .flex_1()
-                .h(px(32.))
-                .px(px(8.))
-                .flex()
-                .items_center()
-                .rounded(px(6.))
-                .border_1()
-                .border_color(if on {
-                    theme::focus()
-                } else {
-                    theme::island_border()
-                })
-                .bg(theme::editor())
                 .when(n == 1, |s| s.font_family(theme::code_font()))
                 .text_size(px(13.))
                 .on_mouse_down(MouseButton::Left, move |_, _, cx| {

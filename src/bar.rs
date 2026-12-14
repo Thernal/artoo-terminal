@@ -8,8 +8,9 @@ use crate::store;
 use artoo_plugin_sdk::core::route::Route;
 use artoo_plugin_sdk::core::storage;
 use artoo_plugin_sdk::gpui::{AnyElement, App, Entity, SharedString, div, prelude::*};
+use artoo_plugin_sdk::kit::components::{self, Size};
 use artoo_plugin_sdk::kit::hover::Hover;
-use artoo_plugin_sdk::kit::{controls, icons, keys, px, theme};
+use artoo_plugin_sdk::kit::{controls, keys, px, theme};
 use artoo_plugin_sdk::shell::bar::{BarAction, BarBack};
 use artoo_plugin_sdk::shell::{BarParts, MenuItem, PagePath, PathUp};
 use std::path::Path;
@@ -43,15 +44,12 @@ pub fn path(page: &Entity<Page>, route: &Route, cx: &App) -> Option<PagePath> {
 /// How many tabs the bar holds before the rest fold into `+N`.
 const FITS: usize = 6;
 
+/// The kit's icon button, a bar's: its glyph quiet, its states the kit's.
 fn icon_button(
     id: &'static str,
     glyph: &'static str,
 ) -> artoo_plugin_sdk::gpui::Stateful<artoo_plugin_sdk::gpui::Div> {
-    controls::bar_button(id, "", "", false)
-        .w(px(28.))
-        .px_0()
-        .justify_center()
-        .child(icons::icon(glyph).size(px(14.)).text_color(theme::muted()))
+    components::icon_button(id, glyph, Size::Bar)
 }
 
 /// The page's terminals as its tabs (Design round 82, A1): the one on screen lit, a dot on each that asks for you
@@ -61,7 +59,7 @@ fn tabs(page: &Entity<Page>, route: &Route, cx: &App) -> Option<AnyElement> {
     let p = page.read(cx);
     let s = p.store.read(cx);
     let front = s.front_of(id);
-    let mut row = div().flex().items_center().gap(px(2.)).min_w_0();
+    let mut row = components::tabs().flex_shrink(1.).min_w_0();
     // The tabs that fit, the one on screen always among them; the rest a `+N` that opens all terminals (Design round
     // 82, C2).
     let all: Vec<&store::Terminal> = s.tabs(id).collect();
@@ -85,28 +83,9 @@ fn tabs(page: &Entity<Page>, route: &Route, cx: &App) -> Option<AnyElement> {
             None
         };
         let (open, tab) = (page.clone(), t.id);
+        // The kit's tab, as the app's pages draw theirs.
         row = row.child(
-            div()
-                .id(SharedString::from(format!("tm-tab-{}", t.id)))
-                .flex()
-                .flex_none()
-                .items_center()
-                .gap(px(6.))
-                .h(px(24.))
-                .px(px(8.))
-                .rounded(px(6.))
-                .text_size(px(12.))
-                .cursor_pointer()
-                .when(on, |d| {
-                    d.bg(theme::hover())
-                        .border_1()
-                        .border_color(theme::border())
-                        .text_color(theme::text())
-                })
-                .when(!on, |d| {
-                    d.text_color(theme::muted())
-                        .hover(|s| s.bg(theme::hover()).text_color(theme::text()))
-                })
+            components::tab(SharedString::from(format!("tm-tab-{}", t.id)), on)
                 .children(dot.map(|c| div().size(px(6.)).rounded_full().bg(c)))
                 .child(t.name.clone())
                 .tip_two(t.name.clone(), t.what())

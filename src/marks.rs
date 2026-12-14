@@ -357,33 +357,21 @@ fn render_strip(page: &Page, y: f32, h: f32, r: &Restored, cx: &mut Context<Page
     let weak = cx.weak_entity();
     let again = (r.again && what.is_some()).then(|| {
         let cmd = what.clone().unwrap_or_default();
-        div()
-            .id("tm-again")
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .h(px(24.))
-            .px(px(8.))
-            .rounded(px(6.))
-            .border_1()
-            .border_color(theme::island_border())
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::hover()))
-            .child(
-                icons::icon("rotate-ccw")
-                    .size(px(12.))
-                    .text_color(theme::text()),
+        // The kit's outlined button, a row's 24, its states the kit's.
+        {
+            use artoo_plugin_sdk::kit::components::{Kind, Size, button_with};
+            button_with(
+                "tm-again",
+                Kind::Outlined,
+                Size::Row,
+                Some("rotate-ccw"),
+                "Run again",
             )
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(theme::text())
-                    .child("Run again"),
-            )
-            .tip_two(format!("Run {cmd} again"), format!("in {folder}  ⌘↵"))
-            .on_click(move |_, _, cx| {
-                weak.update(cx, run_restored).ok();
-            })
+        }
+        .tip_two(format!("Run {cmd} again"), format!("in {folder}  ⌘↵"))
+        .on_click(move |_, _, cx| {
+            weak.update(cx, run_restored).ok();
+        })
     });
     div()
         .absolute()

@@ -203,21 +203,9 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
     let field = |n: usize, text: &str, area: &Area, placeholder: &'static str| {
         let (weak, owner) = (weak.clone(), weak.clone());
         let on = form.field == n;
-        div()
-            .id(("tm-save-field", n))
+        // The kit's field, a form's 32: its edge the accent while it has the keyboard.
+        artoo_plugin_sdk::kit::components::field_frame(("tm-save-field", n), on, 32.)
             .flex_1()
-            .h(px(32.))
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .rounded(px(6.))
-            .border_1()
-            .border_color(if on {
-                theme::focus()
-            } else {
-                theme::island_border()
-            })
-            .bg(theme::editor())
             .font_family(theme::code_font())
             .text_size(px(13.))
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {

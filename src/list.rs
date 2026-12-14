@@ -247,9 +247,10 @@ pub fn side(page: &Entity<Page>, width: f32, cx: &mut App) -> Option<AnyElement>
                 .gap(px(8.))
                 .rounded(px(6.))
                 .cursor_pointer()
+                // The keys on it: the kit's focused row, the hover's fill and the focus ring inside its edge (Design's
+                // system, Focus); the one on screen keeps its own fill under the ring.
+                .when(picked, artoo_plugin_sdk::kit::components::focused_row)
                 .when(on, |s| s.bg(theme::selected()))
-                .when(picked && !on, |s| s.bg(theme::hover()))
-                .when(picked, |s| s.border_1().border_color(theme::focus()))
                 .when(!on && !picked, |s| s.hover(|s| s.bg(theme::hover())))
                 .child(
                     div().pt(px(2.)).child(
@@ -335,18 +336,10 @@ pub fn side(page: &Entity<Page>, width: f32, cx: &mut App) -> Option<AnyElement>
             |p: &mut Page| Some(&mut p.list.area),
             weak.clone(),
         );
-        div()
+        // The kit's field, 28 as a bar's: its edge the accent while it has the keyboard.
+        artoo_plugin_sdk::kit::components::field_frame("tm-list-filter", p.list.keys, 28.)
             .mx(px(8.))
             .mb(px(6.))
-            .h(px(28.))
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .rounded(px(6.))
-            .bg(theme::editor())
-            .border_1()
-            .border_color(theme::island_border())
             .child(
                 icons::icon("search")
                     .size(px(12.))
