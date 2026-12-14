@@ -660,10 +660,16 @@ impl Page {
             }),
         );
         all.key = "⌘A";
+        let all = all.icon("text-select");
         let mut find = MenuItem::new("Find…", on(Page::open_find)).icon("search");
         find.key = "⌘F";
-        groups.push(vec![copy, paste, all, find]);
-        groups.push(vec![MenuItem::new("Clear", on(Page::clear))]);
+        // What the selection is, then what the screen is (Design round 82, B2); Paste waits for a clipboard glyph in
+        // a released SDK.
+        groups.push(vec![copy, paste, all]);
+        groups.push(vec![
+            find,
+            MenuItem::new("Clear", on(Page::clear)).icon("eraser"),
+        ]);
         self.frame.menu(at, groups, cx);
     }
 

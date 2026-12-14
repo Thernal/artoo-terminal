@@ -274,11 +274,19 @@ impl Engine {
 }
 
 impl Engine {
-    /// The last lines of a run before, as `snapshot` kept them, drawn before the new shell writes.
+    /// The last lines of a run before, as `snapshot` kept them, drawn dimmed before the new shell writes.
     pub fn restore(&self, lines: &str) {
         let mut parser: Processor = Processor::new();
         let mut term = self.term.lock();
         parser.advance(&mut *term, lines.as_bytes());
+        // Dimmed, as what ran before (Design round 82, A5): every cell written so far is the last run's.
+        let grid = term.grid_mut();
+        let (top, end) = (grid.topmost_line(), grid.cursor.point.line);
+        for line in top.0..=end.0 {
+            for cell in &mut grid[Line(line)][..] {
+                cell.flags.insert(Flags::DIM);
+            }
+        }
         parser.advance(&mut *term, b"\x1b[0m\r\n");
     }
 
