@@ -409,17 +409,12 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
             .top(gpui::px(top))
             .left(px(14.))
             .child(input_box(
-                div()
+                artoo_plugin_sdk::kit::components::floating_card()
                     .id("tm-comment")
                     .occlude()
                     .w(px(520.))
                     .flex()
                     .flex_col()
-                    .rounded(px(8.))
-                    .border_1()
-                    .border_color(theme::island_border())
-                    .bg(theme::panel())
-                    .shadow_lg()
                     // Chips for what it quotes and the chat it goes to (Design round 75, B2).
                     .child(
                         div()

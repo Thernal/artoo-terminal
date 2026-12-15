@@ -268,7 +268,7 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
             .top(gpui::px(top))
             .left(px(24.))
             .child(input_box(
-                div()
+                artoo_plugin_sdk::kit::components::floating_card()
                     .id("tm-save")
                     .occlude()
                     .w(px(400.))
@@ -276,11 +276,6 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
                     .flex()
                     .flex_col()
                     .gap(px(10.))
-                    .rounded(px(10.))
-                    .border_1()
-                    .border_color(theme::island_border())
-                    .bg(theme::panel())
-                    .shadow_lg()
                     .child(
                         div()
                             .text_size(px(13.))

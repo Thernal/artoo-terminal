@@ -17,7 +17,7 @@ use artoo_plugin_sdk::gpui::{
     Window, div, prelude::*,
 };
 use artoo_plugin_sdk::kit::hover::Hover;
-use artoo_plugin_sdk::kit::{ISLAND_RADIUS, controls, icons, island, keys, px, theme};
+use artoo_plugin_sdk::kit::{controls, icons, island, keys, px, theme};
 use artoo_plugin_sdk::shell::{Frame, MenuItem, Typed, input_box};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -988,7 +988,7 @@ impl Page {
                 .justify_center()
                 .bg(theme::scrim())
                 .child(
-                    div()
+                    artoo_plugin_sdk::kit::components::floating_card()
                         .id("tm-close")
                         .occlude()
                         .w(px(420.))
@@ -996,11 +996,6 @@ impl Page {
                         .flex()
                         .flex_col()
                         .gap(px(8.))
-                        .rounded(px(ISLAND_RADIUS))
-                        .border_1()
-                        .border_color(theme::island_border())
-                        .bg(theme::panel())
-                        .shadow_lg()
                         .child(
                             div()
                                 .text_size(px(15.))
