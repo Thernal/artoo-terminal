@@ -471,27 +471,20 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
                             .justify_end()
                             .gap(px(6.))
                             .child(
-                                div()
-                                    .id("tm-comment-cancel")
-                                    .size(px(24.))
-                                    .rounded(px(5.))
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(theme::hover()))
-                                    .child(
-                                        icons::icon("x").size(px(13.)).text_color(theme::muted()),
-                                    )
-                                    .tip_two("Cancel", "esc")
-                                    .on_click(move |_, _, cx| {
-                                        cancel
-                                            .update(cx, |p, cx| {
-                                                p.comment = None;
-                                                cx.notify()
-                                            })
-                                            .ok();
-                                    }),
+                                artoo_plugin_sdk::kit::components::icon_button(
+                                    "tm-comment-cancel",
+                                    "x",
+                                    artoo_plugin_sdk::kit::components::Size::Row,
+                                )
+                                .tip_two("Cancel", "esc")
+                                .on_click(move |_, _, cx| {
+                                    cancel
+                                        .update(cx, |p, cx| {
+                                            p.comment = None;
+                                            cx.notify()
+                                        })
+                                        .ok();
+                                }),
                             )
                             .child(
                                 div()

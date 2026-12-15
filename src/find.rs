@@ -286,21 +286,15 @@ pub fn render_bar(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
                   tip: String,
                   run: fn(&mut Page, &mut Context<Page>)| {
         let weak = weak.clone();
-        div()
-            .id(id)
-            .flex_none()
-            .size(px(22.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(ROW_RADIUS))
-            .cursor_pointer()
-            .hover(|s| s.bg(theme::hover()))
-            .child(icons::icon(glyph).size(px(14.)).text_color(theme::muted()))
-            .tip(tip)
-            .on_click(move |_, _, cx| {
-                weak.update(cx, run).ok();
-            })
+        artoo_plugin_sdk::kit::components::icon_button(
+            id,
+            glyph,
+            artoo_plugin_sdk::kit::components::Size::Inner,
+        )
+        .tip(tip)
+        .on_click(move |_, _, cx| {
+            weak.update(cx, run).ok();
+        })
     };
     let (count, tip) = match (find.bad, find.hits.len(), find.current) {
         (true, ..) => ("Not a regular expression".to_owned(), String::new()),
