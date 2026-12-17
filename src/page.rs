@@ -1284,7 +1284,8 @@ impl Render for Page {
             .overflow_hidden()
             .bg(theme::editor())
             .relative()
-            .when(self.focused, |s| s.border_2().border_color(theme::focus()))
+            // A hairline ring while the keys go to the shell (Design round 82, `t=keys`).
+            .when(self.focused, |s| s.border_1().border_color(theme::focus()))
             .child(bar)
             .child(body)
             .children(keys_line.then(|| self.render_keys()));
