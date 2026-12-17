@@ -5,12 +5,11 @@
 use crate::commands::{self, Command};
 use crate::page::home_relative;
 use artoo_plugin_sdk::gpui::{
-    self, AnyElement, App, Context, FontWeight, KeyDownEvent, MouseButton, Render, Window, div,
-    prelude::*,
+    self, AnyElement, App, Context, KeyDownEvent, MouseButton, Render, Window, div, prelude::*,
 };
 use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::input::{self, Area};
-use artoo_plugin_sdk::kit::{controls, icons, px, theme};
+use artoo_plugin_sdk::kit::{components, controls, icons, px, theme};
 use artoo_plugin_sdk::shell::settings::Section;
 use artoo_plugin_sdk::shell::{Frame, MenuItem, Typed, input_box};
 use std::path::PathBuf;
@@ -296,15 +295,14 @@ impl Settings {
         input_box(
             div()
                 .id("tm-set-form")
-                .my(px(10.))
-                .p(px(16.))
+                // Under its row in the card, as Design's `.tz-sedit`: 42 in at the left, on a faint fill.
+                .pl(px(42.))
+                .pr(px(18.))
+                .py(px(14.))
                 .flex()
                 .flex_col()
                 .gap(px(10.))
-                .rounded(px(10.))
-                .bg(theme::panel())
-                .border_1()
-                .border_color(theme::island_border())
+                .bg(theme::overlay(2))
                 .child(
                     div()
                         .flex()
@@ -370,18 +368,10 @@ impl Render for Settings {
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         let (pick, new) = (weak.clone(), weak.clone());
-        let head = div()
-            .h(px(36.))
-            .flex()
-            .items_center()
+        // Settings' group, as Design's `screen=tset` (round 84): Commands, whose, New command quiet at the end, then
+        // the rows in the kit's framed card.
+        let head = controls::settings_head("Commands")
             .gap(px(10.))
-            .child(
-                div()
-                    .text_size(px(13.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme::text())
-                    .child("Commands"),
-            )
             .child(
                 div()
                     .id("tm-set-project")
@@ -409,37 +399,39 @@ impl Render for Settings {
             )
             .child(div().flex_1())
             .child(
-                controls::glyph_button("tm-set-new", "plus", "New command", false).on_click(
-                    move |_, _, cx| {
-                        new.update(cx, |s, cx| s.edit(None, cx)).ok();
-                    },
-                ),
+                components::button_with(
+                    "tm-set-new",
+                    components::Kind::Quiet,
+                    components::Size::Row,
+                    Some("plus"),
+                    "New command",
+                )
+                .on_click(move |_, _, cx| {
+                    new.update(cx, |s, cx| s.edit(None, cx)).ok();
+                }),
             );
         let editing_at = self.editing.as_ref().map(|e| e.at);
         let mut rows: Vec<AnyElement> = Vec::new();
         for (i, c) in list.iter().enumerate() {
-            if editing_at == Some(Some(i)) {
-                let e = self.editing.take();
-                if let Some(e) = e {
-                    rows.push(self.render_form(&e, cx));
-                    self.editing = Some(e);
-                }
-                continue;
-            }
+            let open = editing_at == Some(Some(i));
             let (edit, bin) = (weak.clone(), weak.clone());
             rows.push(
                 div()
                     .id(("tm-set-row", i))
                     .h(px(40.))
-                    .px(px(14.))
+                    .px(px(16.))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
-                    .border_b_1()
-                    .border_color(theme::island_border())
+                    .gap(px(10.))
+                    .child(
+                        icons::icon("terminal")
+                            .flex_none()
+                            .size(px(14.))
+                            .text_color(theme::muted()),
+                    )
                     .child(
                         div()
-                            .w(px(120.))
+                            .w(px(110.))
                             .flex_none()
                             .text_size(px(13.))
                             .text_color(theme::text())
@@ -452,8 +444,8 @@ impl Render for Settings {
                             .flex_1()
                             .min_w_0()
                             .font_family(theme::code_font())
-                            .text_size(px(12.))
-                            .text_color(theme::muted())
+                            .text_size(px(11.5))
+                            .text_color(theme::faint())
                             .whitespace_nowrap()
                             .overflow_hidden()
                             .child(c.runs.clone()),
@@ -467,21 +459,43 @@ impl Render for Settings {
                             .child(home_relative(f))
                     }))
                     .child(
-                        controls::row_icon_button(("tm-set-edit", i), "pencil")
-                            .tip("Edit")
-                            .on_click(move |_, _, cx| {
-                                edit.update(cx, |s, cx| s.edit(Some(i), cx)).ok();
-                            }),
+                        components::icon_button(
+                            ("tm-set-edit", i),
+                            "pencil",
+                            components::Size::Inner,
+                        )
+                        .when(open, |b| b.bg(theme::overlay(8)))
+                        .tip("Edit")
+                        .on_click(move |_, _, cx| {
+                            edit.update(cx, |s, cx| s.edit(Some(i), cx)).ok();
+                        }),
                     )
                     .child(
-                        controls::row_icon_button(("tm-set-bin", i), "trash")
-                            .tip("Delete")
-                            .on_click(move |_, _, cx| {
-                                bin.update(cx, |s, cx| s.delete(i, cx)).ok();
-                            }),
+                        // A trash is the danger's colour, its glyph alone (Design's rows).
+                        components::button(
+                            ("tm-set-bin", i),
+                            components::Kind::Quiet,
+                            components::Size::Inner,
+                        )
+                        .w(px(22.))
+                        .px(px(0.))
+                        .child(
+                            icons::icon("trash")
+                                .size(px(14.))
+                                .text_color(theme::removed()),
+                        )
+                        .tip("Delete")
+                        .on_click(move |_, _, cx| {
+                            bin.update(cx, |s, cx| s.delete(i, cx)).ok();
+                        }),
                     )
                     .into_any_element(),
             );
+            // The row edited stays, its form under it (Design round 84).
+            if open && let Some(e) = self.editing.take() {
+                rows.push(self.render_form(&e, cx));
+                self.editing = Some(e);
+            }
         }
         if editing_at == Some(None)
             && let Some(e) = self.editing.take()
@@ -490,21 +504,21 @@ impl Render for Settings {
             self.editing = Some(e);
         }
         let empty = list.is_empty() && self.editing.is_none();
+        if empty {
+            rows.push(
+                div()
+                    .py(px(14.))
+                    .px(px(16.))
+                    .text_size(px(13.))
+                    .text_color(theme::muted())
+                    .child("No commands yet. Save one from a command's mark, or add one here.")
+                    .into_any_element(),
+            );
+        }
         div()
             .flex()
             .flex_col()
             .child(head)
-            .child(div().border_t_1().border_color(theme::island_border()))
-            .children(rows)
-            .when(empty, |s| {
-                s.child(
-                    div()
-                        .py(px(14.))
-                        .px(px(14.))
-                        .text_size(px(13.))
-                        .text_color(theme::muted())
-                        .child("No commands yet. Save one from a command's mark, or add one here."),
-                )
-            })
+            .child(controls::settings_card(rows))
     }
 }
