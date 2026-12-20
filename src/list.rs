@@ -1,5 +1,5 @@
 //! The list (Design round 42, L1–L4; round 43): the terminal's page has one list, its side panel, shown and hidden
-//! by ⌘J, the app's side panel key. `‹ All terminals` shows it and gives it the keys; ↑ ↓ move, ↵ opens, esc gives the
+//! by ⌘J, the app's side panel key. Find a terminal… in `▾` shows it and gives it the keys; ↑ ↓ move, ↵ opens, esc gives the
 //! keys back to the terminal. From eight terminals a filter; a caption per folder when there are several; the order
 //! they were opened in kept.
 
@@ -114,7 +114,7 @@ impl Page {
         self.frame.menu(at, vec![items, find], cx);
     }
 
-    /// `‹ All terminals` (⌘J's list): the side panel shown, its keys on the terminal on screen.
+    /// Find a terminal… (⌘J's list): the side panel shown, its keys on the terminal on screen.
     pub fn show_list(&mut self, cx: &mut Context<Self>) {
         if !self.frame.side_shown(cx) {
             self.frame.show_side(cx);

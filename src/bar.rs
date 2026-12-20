@@ -1,7 +1,6 @@
-//! The page bar (Design round 42, L1–L2; round 43; round 82, A1 and A4): `‹ All terminals ⌘J` in the back button's
-//! slot, `Terminal › <page>`, the page's terminals as its tabs, a dot each, `▾` all terminals and `+` New terminal at
-//! their end, then Find and `⋯` — New terminal ⌘T, Rename…, Clear, Restart, Save last command…, Close ⌘W. The same bar
-//! whether the list is shown or not.
+//! The page bar (Design round 42, L1–L2; round 43; round 82, A1 and A4): `Terminal › <page>`, the page's terminals as
+//! its tabs, a dot each, `▾` all terminals and `+` New terminal at their end, then Find and `⋯` — New terminal ⌘T,
+//! Rename…, Clear, Restart, Save last command…, Close ⌘W. The same bar whether the list (⌘J) is shown or not.
 
 use crate::page::Page;
 use crate::store;
@@ -11,10 +10,9 @@ use artoo_plugin_sdk::gpui::{AnyElement, App, Entity, SharedString, div, prelude
 use artoo_plugin_sdk::kit::components::{self, Size};
 use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::{controls, keys, px, theme};
-use artoo_plugin_sdk::shell::bar::{BarAction, BarBack};
+use artoo_plugin_sdk::shell::bar::BarAction;
 use artoo_plugin_sdk::shell::{BarParts, MenuItem, PagePath, PathUp};
 use std::path::Path;
-use std::rc::Rc;
 
 /// A terminal's name in the menu and the bar: the one you gave it (Rename…), else its own.
 pub fn name_of(root: &Path, route: &Route, own: &str) -> String {
@@ -137,11 +135,6 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, cx: &mut App) -> Option<B
         let page = page.clone();
         move |_: &mut artoo_plugin_sdk::gpui::Window, cx: &mut App| page.update(cx, f)
     };
-    let back = BarBack {
-        tip: "All terminals",
-        keys: "⌘J",
-        run: Rc::new(on(Page::show_list)),
-    };
     if route.is_none() {
         // None yet: the space's own page, New terminal its one action (round 33, T1).
         let first = page.clone();
@@ -215,7 +208,6 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, cx: &mut App) -> Option<B
         view: route.and_then(|r| tabs(page, r, cx)),
         actions: vec![find],
         more,
-        back: Some(back),
         ..Default::default()
     })
 }
