@@ -243,7 +243,8 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
         // The kit's field, a form's 32: its edge the accent while it has the keyboard.
         artoo_plugin_sdk::kit::components::field_frame(("tm-save-field", n), on, 32.)
             .flex_1()
-            .font_family(theme::code_font())
+            // The name in the interface's type, what it runs in the code's (The Design's 197).
+            .when(n != 0, |d| d.font_family(theme::code_font()))
             .text_size(px(13.))
             .on_mouse_down(MouseButton::Left, move |_, _, cx| {
                 weak.update(cx, |p, cx| {

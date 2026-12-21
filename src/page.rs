@@ -1282,11 +1282,27 @@ impl Render for Page {
         // clipped until the shell is told the new one, not drawn over the stripe.
         let root = div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .min_h_0()
             .min_w_0()
-            .overflow_hidden();
+            .overflow_hidden()
+            // Its right edge, which the bar's tabs run up to (The Design's 184): drawn again once it moves.
+            .child(
+                artoo_plugin_sdk::gpui::canvas(
+                    |bounds, window, _| {
+                        if crate::bar::PAGE_RIGHT.replace(Some(bounds.right()))
+                            != Some(bounds.right())
+                        {
+                            window.refresh();
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .size_full(),
+            );
         let Some(id) = self.shown else {
             return root.child(self.render_empty());
         };

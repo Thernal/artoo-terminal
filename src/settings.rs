@@ -272,7 +272,8 @@ impl Settings {
             .flex()
             .items_center()
             .rounded(px(6.))
-            .bg(theme::editor())
+            // A field as the others are, on the form's fill (The Design's 200).
+            .bg(theme::overlay(3))
             .border_1()
             .border_color(theme::island_border())
             .cursor_pointer()
@@ -448,6 +449,8 @@ impl Render for Settings {
                     .flex()
                     .items_center()
                     .gap(px(10.))
+                    // The row edited lit with its form under it, one block (The Design's 200).
+                    .when(open, |d| d.bg(theme::overlay(2)))
                     .child(
                         icons::icon("terminal")
                             .flex_none()
@@ -489,7 +492,6 @@ impl Render for Settings {
                             "pencil",
                             components::Size::Inner,
                         )
-                        .when(open, |b| b.bg(theme::overlay(8)))
                         .tip("Edit")
                         .on_click(move |_, _, cx| {
                             edit.update(cx, |s, cx| s.edit(Some(i), cx)).ok();
@@ -544,6 +546,13 @@ impl Render for Settings {
             .flex()
             .flex_col()
             .child(head)
-            .child(controls::settings_card(rows))
+            // The Design's settings card on its `--card`, a step over the page (200); the kit's is the page's own.
+            .child(
+                controls::settings_rows(rows)
+                    .rounded(px(8.))
+                    .border_1()
+                    .border_color(theme::island_border())
+                    .bg(theme::card()),
+            )
     }
 }

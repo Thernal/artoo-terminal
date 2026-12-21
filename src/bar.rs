@@ -114,22 +114,39 @@ pub fn path(page: &Entity<Page>, route: &Route, cx: &App) -> Option<PagePath> {
     })
 }
 
-/// How many tabs the bar holds before the rest fold into `+N`.
+/// How many tabs the bar holds before the rest fold into `+N`, until the room is known.
 const FITS: usize = 7;
 
+/// The page bar's own on its right, from the page's edge: Find and ⋯ (28 each, 8 apart) and the bar's 12 inset.
+const ACTIONS: f32 = 28. + 8. + 28. + 12.;
+
+/// A tab's width as the kit draws it (`components::tab`: 8 in on each side, its edge, the small type), its dot and its
+/// gap when it has one; the small type's letters taken at their average width.
+fn tab_width(name: &str, dot: bool) -> f32 {
+    18. + name.chars().count() as f32 * 6.7 + if dot { 11. } else { 0. }
+}
+
 thread_local! {
+    /// The page's right edge, as last drawn (`Page::render`).
+    pub static PAGE_RIGHT: std::cell::Cell<Option<artoo_plugin_sdk::gpui::Pixels>> =
+        const { std::cell::Cell::new(None) };
     /// Where the tabs were drawn last: All terminals opens under their start (The Design's 183).
     static STRIP: std::cell::Cell<Option<artoo_plugin_sdk::gpui::Bounds<artoo_plugin_sdk::gpui::Pixels>>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// All terminals' corner: under the tabs' start when the click was on them, else where it was.
+/// All terminals' corner when the click was on the strip: under the button, its right edge near the button's, never
+/// left of the tabs' start — under their start when they are few (The Design's 183), under `+N ▾` or `▾` when they
+/// run long (184). Else where the click was.
 fn under_tabs(
     at: artoo_plugin_sdk::gpui::Point<artoo_plugin_sdk::gpui::Pixels>,
 ) -> artoo_plugin_sdk::gpui::Point<artoo_plugin_sdk::gpui::Pixels> {
+    // The menu's width, about: its rows' names and commands.
+    const MENU: f32 = 300.;
     match STRIP.get() {
         Some(b) if at.y >= b.top() && at.y <= b.bottom() => {
-            artoo_plugin_sdk::gpui::point(b.left(), b.bottom() + px(6.))
+            let x = (at.x + px(14.) - px(MENU)).max(b.left());
+            artoo_plugin_sdk::gpui::point(x, b.bottom() + px(6.))
         }
         _ => at,
     }
@@ -160,9 +177,37 @@ fn tabs(page: &Entity<Page>, route: &Route, cx: &App) -> Option<AnyElement> {
                 .size_full(),
         );
     // The tabs that fit, the one on screen always among them; the rest a `+N` that opens all terminals (Design round
-    // 82, C2).
+    // 82, C2). They run up to the page's own actions, `+N ▾` and `+` after them (the owner, 2026-12-21; The Design's
+    // 184); until the bar's room is known, the first seven.
     let all: Vec<&store::Terminal> = s.tabs(id).collect();
-    let mut shown: Vec<&store::Terminal> = all.iter().take(FITS).copied().collect();
+    let dotted = |t: &store::Terminal| {
+        t.call.is_some() || t.last.as_ref().is_some_and(|e| e.failed()) || t.news
+    };
+    let fits = match (STRIP.get(), PAGE_RIGHT.get()) {
+        (Some(strip), Some(right)) => {
+            let room = f32::from(right - strip.left()) - ACTIONS;
+            let widths: Vec<f32> = (all.iter())
+                .map(|t| tab_width(&t.name, dotted(t)) + 2.)
+                .collect();
+            // `▾ +` when all fit; `+N ▾ +` when some fold.
+            let (whole, folded) = (2. + 28. + 2. + 28., 2. + 50. + 2. + 28.);
+            if widths.iter().sum::<f32>() + whole <= room {
+                all.len()
+            } else {
+                let mut used = folded;
+                widths
+                    .iter()
+                    .take_while(|w| {
+                        used += **w;
+                        used <= room
+                    })
+                    .count()
+                    .max(1)
+            }
+        }
+        _ => FITS,
+    };
+    let mut shown: Vec<&store::Terminal> = all.iter().take(fits).copied().collect();
     if let Some(f) = all.iter().find(|t| Some(t.id) == front)
         && !shown.iter().any(|t| t.id == f.id)
     {
