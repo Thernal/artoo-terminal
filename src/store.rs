@@ -297,6 +297,16 @@ impl Store {
     }
 
     /// Its name, running or kept.
+    /// Terminal `id` named `name`, kept so (The Design's 201).
+    pub fn rename(&mut self, id: u32, name: String, cx: &mut Context<Self>) {
+        if let Some(t) = self.get_mut(id) {
+            t.name = name;
+        }
+        self.save(false);
+        cx.emit(Changed::List);
+        cx.notify();
+    }
+
     pub fn name(&self, id: u32) -> Option<String> {
         (self.get(id).map(|t| t.name.clone())).or_else(|| self.kept(id).map(|k| k.name.clone()))
     }
@@ -464,10 +474,15 @@ impl Store {
     /// of its tabs read it, else its first terminal's name.
     pub fn page_name(&self, page: u32) -> Option<String> {
         let first = self.tabs(page).next();
+        // The branch says what the page is for, unless it is the default one (The Design's 192: `tests` on main).
         let branch = (self.tabs(page))
             .find_map(|t| t.branch.as_ref().and_then(|(_, b)| b.clone()))
+            .filter(|b| b != "main" && b != "master")
             .map(|b| b.rsplit('/').next().unwrap_or(&b).to_owned());
+        // Else the tab in front's name (The Design's 174: `git`, its log in front).
+        let front = self.front_of(page).and_then(|id| self.get(id));
         branch
+            .or_else(|| front.map(|t| t.name.clone()))
             .or_else(|| first.map(|t| t.name.clone()))
             .or_else(|| self.kept(page).map(|k| k.name.clone()))
     }
@@ -569,9 +584,14 @@ impl Store {
         let Some(t) = self.get(id) else {
             return false;
         };
-        if self.front_of(t.page) != Some(id) {
+        self.front_of(t.page) == Some(id) && self.page_on_screen(id, cx)
+    }
+
+    /// Whether terminal `id`'s page is on screen, whichever tab is in front.
+    pub fn page_on_screen(&self, id: u32, cx: &App) -> bool {
+        let Some(t) = self.get(id) else {
             return false;
-        }
+        };
         let route = t.route();
         (self.frames.iter())
             .filter(|(root, _)| *root == t.root)
@@ -590,6 +610,9 @@ impl Store {
     /// The reader's news; whether to go on listening.
     fn woke(&mut self, id: u32, wakes: Vec<Wake>, cx: &mut Context<Self>) -> bool {
         let shown = self.on_screen(id, cx);
+        // A command that ends while its page is on screen, its tab behind, has its tab's dot, not the row's mark
+        // (The Design's 186 against its 192).
+        let page_shown = self.page_on_screen(id, cx);
         let Some(t) = self.get_mut(id) else {
             return false;
         };
@@ -624,7 +647,7 @@ impl Store {
                             exit: m.exit,
                         };
                         let long = ended.duration_since(started).unwrap_or_default() >= LONG;
-                        if long && !shown {
+                        if long && !page_shown {
                             t.away = Some(end.clone());
                             ended_long = Some(end.clone());
                         }

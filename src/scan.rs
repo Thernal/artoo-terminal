@@ -22,6 +22,11 @@ pub enum Said {
     Folder(PathBuf),
     /// A program asks for you, in its words (`9;…`, `99;…`, `777;notify;…`).
     Call(String),
+    /// A snapshot's shell sets the time of day (`1337;ArtooClock=HH:MM:SS`), in seconds; ignored outside one.
+    Clock(u32),
+    /// A snapshot's shell sets its own terminal's time of day (`1337;ArtooAt=HH:MM:SS`): what it runs starts and ends
+    /// then, the clock the others read untouched (The Design's 184: db 2 h ago, lint 20 min).
+    Own(u32),
 }
 
 /// The longest command a scan keeps: one longer is cut, and the rest of it ignored.
@@ -116,6 +121,15 @@ pub fn said(body: &str) -> Option<Said> {
         // OSC 9;4 is a progress bar (ConEmu, Windows Terminal), 9;9 a folder: numbers first, no words for you.
         "9" if !rest.is_empty() && !starts_with_number_field(rest) => Some(Said::Call(rest.into())),
         "99" => kitty(rest).map(Said::Call),
+        "1337" => (rest
+            .strip_prefix("ArtooClock=")
+            .and_then(day_time)
+            .map(Said::Clock))
+        .or_else(|| {
+            rest.strip_prefix("ArtooAt=")
+                .and_then(day_time)
+                .map(Said::Own)
+        }),
         "777" => {
             let mut parts = rest.splitn(3, ';');
             (parts.next() == Some("notify")).then(|| {
@@ -134,6 +148,14 @@ pub fn said(body: &str) -> Option<Said> {
 }
 
 /// `4;1;30` and `9;/path`: ConEmu's numbered sub-commands, not words.
+/// `HH:MM:SS` (or `HH:MM`) as seconds into the day.
+fn day_time(t: &str) -> Option<u32> {
+    let mut parts = t.trim().split(':').map(|p| p.parse::<u32>().ok());
+    let (h, m) = (parts.next()??, parts.next()??);
+    let s = parts.next().flatten().unwrap_or(0);
+    (h < 24 && m < 60 && s < 60).then_some(h * 3600 + m * 60 + s)
+}
+
 fn starts_with_number_field(rest: &str) -> bool {
     let first = rest.split(';').next().unwrap_or(rest);
     !first.is_empty() && first.chars().all(|c| c.is_ascii_digit()) && rest.contains(';')
@@ -289,5 +311,14 @@ mod tests {
     #[test]
     fn an_escaped_line_reads_back() {
         assert_eq!(unescape(r"echo a\x3bb \\n\x0a"), "echo a;b \\n\n");
+    }
+
+    #[test]
+    fn a_snapshot_clock_is_the_time_of_day() {
+        assert_eq!(said("1337;ArtooClock=10:47:50"), Some(Said::Clock(38_870)));
+        assert_eq!(said("1337;ArtooClock=10:39"), Some(Said::Clock(38_340)));
+        assert_eq!(said("1337;ArtooClock=25:00"), None);
+        assert_eq!(said("1337;ArtooAt=08:51"), Some(Said::Own(31_860)));
+        assert_eq!(said("1337;File=x"), None);
     }
 }

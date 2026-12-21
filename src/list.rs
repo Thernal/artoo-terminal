@@ -78,11 +78,49 @@ impl Page {
     /// menu, each with what it runs under its name, how long since it last did something, and what it asks of you;
     /// the one on screen ticked; Find a terminal… the list.
     pub fn all_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        /// A menu's title lives as long as the app: each project's name kept once.
+        fn interned(name: String) -> &'static str {
+            use std::collections::HashSet;
+            use std::sync::Mutex;
+            static NAMES: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+            let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
+            let set = names.get_or_insert_with(HashSet::new);
+            match set.get(name.as_str()) {
+                Some(n) => n,
+                None => {
+                    let n: &'static str = Box::leak(name.into_boxed_str());
+                    set.insert(n);
+                    n
+                }
+            }
+        }
         let s = self.store.read(cx);
         let now = crate::clock::now();
         let weak = cx.weak_entity();
-        let items: Vec<MenuItem> = (s.of(&self.root))
-            .map(|t| {
+        // Under the folder each is in: the project's, or a worktree's beside it (The Design's 184).
+        let root = self.root.clone();
+        let folder_of = |t: &crate::store::Terminal| -> String {
+            let here = t.here();
+            let name = |p: &std::path::Path| {
+                p.file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
+            };
+            if here.starts_with(&root) {
+                return name(&root);
+            }
+            match root.parent() {
+                Some(up) if here.starts_with(up) => (here.strip_prefix(up).ok())
+                    .and_then(|r| r.components().next())
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .unwrap_or_else(|| name(&root)),
+                _ => name(&root),
+            }
+        };
+        let mut groups: Vec<(String, Vec<MenuItem>)> = Vec::new();
+        for (folder, item) in (s.of(&self.root))
+            .map(|t| (folder_of(t), t))
+            .map(|(folder, t)| {
                 let (id, weak) = (t.id, weak.clone());
                 let when = (t.running().and_then(|m| m.started))
                     .or_else(|| t.last.as_ref().map(|e| e.ended))
@@ -92,26 +130,33 @@ impl Page {
                 })
                 .icon("terminal")
                 .under(t.what())
-                .quiet(ago(when, now))
-                .checked(self.shown == Some(id));
-                match (&t.call, &t.last) {
+                .quiet(ago(when, now));
+                let item = match (&t.call, &t.last) {
                     (Some(_), _) => item.note("bell", "Asks for you"),
                     (None, Some(e)) if e.failed() => {
                         item.note("circle-x", format!("exit {}", e.exit.unwrap_or(1)))
                     }
                     _ => item,
-                }
+                };
+                (folder, item)
             })
-            .collect();
+        {
+            match groups.iter_mut().find(|(f, _)| *f == folder) {
+                Some((_, items)) => items.push(item),
+                None => groups.push((folder, vec![item])),
+            }
+        }
         let list = weak.clone();
         let find = vec![
             MenuItem::new("Find a terminal…", move |_, cx| {
                 list.update(cx, |p, cx| p.show_list(cx)).ok();
             })
-            .icon("search")
-            .key("⌘J"),
+            .icon("search"),
         ];
-        self.frame.menu(at, vec![items, find], cx);
+        // Find first, then each folder's terminals under its name (The Design's 183, 184).
+        let mut titled = vec![(None, find)];
+        titled.extend((groups.into_iter()).map(|(folder, items)| (Some(interned(folder)), items)));
+        self.frame.titled_menu(at, titled, cx);
     }
 
     /// Find a terminal… (⌘J's list): the side panel shown, its keys on the terminal on screen.
@@ -221,9 +266,9 @@ pub fn side(page: &Entity<Page>, width: f32, cx: &mut App) -> Option<AnyElement>
         let picked = p.list.keys && p.list.pick == Some(t.id);
         let (glyph, since) = state_of(t, now);
         let dot = if t.call.is_some() {
-            Some(theme::warning())
+            Some(theme::needs_you())
         } else if t.news {
-            Some(theme::accent())
+            Some(theme::info())
         } else {
             None
         };

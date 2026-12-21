@@ -43,6 +43,11 @@ pub struct Page {
     last: Option<u32>,
     /// The screen has the keyboard.
     pub focused: bool,
+    /// A command's lines lit while its mark's menu is open (The Design's 195): till the pointer moves on the screen.
+    pub menu_band: Option<(
+        alacritty_terminal::index::Line,
+        alacritty_terminal::index::Line,
+    )>,
     pub metrics: Option<Metrics>,
     /// A press on the screen selects: by what, while the button is down.
     dragging: bool,
@@ -57,8 +62,14 @@ pub struct Page {
     pub find: Option<crate::find::Find>,
     /// Closing asks first: the terminal still runs something (round 33, N2).
     pub closing: Option<u32>,
+    /// The terminal asked about before it closes alone, its page kept (The Design's 177: Close server?).
+    pub closing_tab: Option<u32>,
     pub comment: Option<crate::comment::Card>,
     pub save: Option<crate::save::Form>,
+    /// `Sent to Claude` under the lines a comment was on, for a moment (The Design's 188).
+    pub sent: Option<crate::comment::Sent>,
+    /// A tab's name in its field, typed into (The Design's 201).
+    pub naming: Option<crate::bar::Naming>,
     /// The side panel's list of terminals (⌘J).
     pub list: crate::list::List,
     /// The space's own page went back to a terminal once (`go_back`).
@@ -92,6 +103,7 @@ impl Page {
             shown: None,
             last: None,
             focused: false,
+            menu_band: None,
             metrics: None,
             dragging: false,
             wheel_rest: 0.,
@@ -100,8 +112,11 @@ impl Page {
             link: None,
             find: None,
             closing: None,
+            closing_tab: None,
             comment: None,
             save: None,
+            sent: None,
+            naming: None,
             list: crate::list::List::default(),
             went_back: true,
             _subs: subs,
@@ -215,6 +230,7 @@ impl Page {
     /// The screen let the keys go: a click elsewhere, another page, ⌘K.
     pub fn left(&mut self, cx: &mut Context<Self>) {
         self.focused = false;
+        self.menu_band = None;
         self.cmd = false;
         self.link = None;
         cx.notify();
@@ -499,6 +515,9 @@ impl Page {
             return;
         };
         self.pointer = Some(pt);
+        if self.menu_band.take().is_some() {
+            cx.notify();
+        }
         if self.dragging {
             if let Some(sel) = engine.term.lock().selection.as_mut() {
                 sel.update(pt, side);
@@ -827,41 +846,48 @@ impl Page {
                         .text_color(c)
                         .child(w)
                 }))
-                .child(
-                    div()
-                        .ml(px(8.))
-                        .text_size(px(11.))
-                        .text_color(theme::faint())
-                        .child(time),
-                )
+                .when(!time.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .ml(px(8.))
+                            .text_size(px(11.))
+                            .text_color(theme::faint())
+                            .child(time),
+                    )
+                })
                 .into_any_element()
         };
         if let Some((words, _)) = &t.call {
             let _ = words;
         }
+        // Running: ▷ and how long, green (The Design's 186 and 190).
         if let Some(m) = t.running() {
-            let program = m
-                .command
-                .as_deref()
-                .map(store::command_name)
-                .unwrap_or_default();
             let since = m.started.map(|s| ago(s, now)).unwrap_or_default();
             return row(
-                Some(("loader", theme::accent())),
-                Some((program, theme::muted())),
-                since,
+                Some(("play", theme::added())),
+                Some((since, theme::added())),
+                String::new(),
             );
         }
         if let Some(r) = &t.restored
             && r.again
         {
-            return row(Some(("circle-stop", theme::muted())), None, clock(r.at));
+            // Stopped when Artoo quit: `stopped · 18:02` (The Design's 178).
+            return row(
+                None,
+                Some((format!("stopped · {}", clock(r.at)), theme::muted())),
+                String::new(),
+            );
         }
         match &t.last {
+            // Failed: ✕ exit 1 · 1m, red (The Design's 188).
             Some(e) if e.failed() => row(
-                Some(("circle-x", theme::removed())),
-                Some((format!("exit {}", e.exit.unwrap_or(1)), theme::removed())),
-                ago(e.ended, now),
+                Some(("x", theme::removed())),
+                Some((
+                    format!("exit {} · {}", e.exit.unwrap_or(1), ago(e.ended, now)),
+                    theme::removed(),
+                )),
+                String::new(),
             ),
             Some(e) => row(None, None, ago(e.ended, now)),
             None => div().into_any_element(),
@@ -903,24 +929,22 @@ impl Page {
             )
             .child(div().flex_1())
             .child(cap("⌘[", "back"))
+            // Back and search, as The Design's 182 has it: the spaces' keys are the app's own badges.
             .child(cap("⌘K", "search"))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .child(keys::caps_shown("⌃⌘1", keys::On::Plain))
-                    .child("–")
-                    .child(keys::caps_shown("6", keys::On::Plain))
-                    .child("spaces"),
-            )
             .into_any_element()
     }
 
     /// The card that asks before a running program is stopped (round 33, N2).
-    fn render_close(&self, page: u32, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_close(
+        &self,
+        page: u32,
+        only: Option<u32>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let s = self.store.read(cx);
-        let tabs: Vec<&store::Terminal> = s.tabs(page).collect();
+        let tabs: Vec<&store::Terminal> = (s.tabs(page))
+            .filter(|t| only.is_none_or(|o| t.id == o))
+            .collect();
         let first = tabs.first()?;
         let busy: Vec<(String, String)> = (tabs.iter())
             .filter_map(|t| t.busy().map(|b| (t.name.clone(), b)))
@@ -1032,6 +1056,7 @@ impl Page {
                                             cancel
                                                 .update(cx, |p, cx| {
                                                     p.closing = None;
+                                                    p.closing_tab = None;
                                                     cx.notify()
                                                 })
                                                 .ok();
@@ -1085,8 +1110,36 @@ impl Page {
         }
     }
 
-    /// Stop and close: the programs and their shells stopped, the page closed.
+    /// The terminal on screen closed alone (⋯'s Close): its page stays while it has others; one that runs something
+    /// asks first (The Design's 177).
+    pub fn may_close_tab(&mut self, id: u32, cx: &mut Context<Self>) {
+        let s = self.store.read(cx);
+        let Some(page) = s.page_of(id) else {
+            return;
+        };
+        let others = s.tabs(page).filter(|t| t.id != id).count();
+        let busy = s.get(id).is_some_and(|t| t.busy().is_some());
+        if others == 0 {
+            if self.may_close(page, cx) {
+                self.frame.close_item(store::route(page), cx);
+            }
+            return;
+        }
+        if busy {
+            self.closing_tab = Some(id);
+        } else {
+            self.drop_page(&[id], cx);
+        }
+        cx.notify();
+    }
+
+    /// Stop and close: the programs and their shells stopped, the page closed — or the one terminal asked about.
     pub fn stop_and_close(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.closing_tab.take() {
+            self.drop_page(&[id], cx);
+            cx.notify();
+            return;
+        }
         let Some(page) = self.closing.take() else {
             return;
         };
@@ -1099,6 +1152,7 @@ impl Page {
     /// Esc on the close card, or anywhere a card of the page is up: the card goes. Whether one did.
     pub fn escape(&mut self, cx: &mut Context<Self>) -> bool {
         let had = self.closing.take().is_some()
+            || self.closing_tab.take().is_some()
             || self.comment.take().is_some()
             || self.save.take().is_some();
         if had {
@@ -1195,6 +1249,8 @@ pub fn took(d: Duration) -> String {
     let s = d.as_secs();
     match s {
         0..=59 => format!("{s} s"),
+        // Whole minutes alone: `2 min` (The Design's 192).
+        60..=3599 if s.is_multiple_of(60) => format!("{} min", s / 60),
         60..=3599 => format!("{} min {} s", s / 60, s % 60),
         _ => format!("{} h {} min", s / 3600, (s % 3600) / 60),
     }
@@ -1246,7 +1302,9 @@ impl Render for Page {
         let here = t.here();
         let stale = !matches!(&t.branch, Some((f, _)) if *f == here);
         // How to leave while ⌘ is held, never at rest (Design rounds 76 and 82, B4).
-        let keys_line = self.focused && self.cmd;
+        // While ⌘ is held over no link: the keys that stay the app's (The Design's 182; over a link, 179, its tooltip
+        // alone).
+        let keys_line = self.focused && self.cmd && self.link.is_none();
         let restored = t.restored.clone();
         let bar = self.render_pane_bar(t, s.user.shell_name());
         if stale {
@@ -1267,7 +1325,7 @@ impl Render for Page {
                 .unwrap_or_default(),
             current: self.find.as_ref().and_then(|f| f.current),
             link: self.link.as_ref().map(|l| (l.line, l.start, l.end)),
-            band: self.comment.as_ref().map(|c| (c.from, c.to)),
+            band: (self.comment.as_ref().map(|c| (c.from, c.to))).or(self.menu_band),
             gutter: if integrated {
                 GUTTER * artoo_plugin_sdk::kit::ui_zoom()
             } else {
@@ -1308,8 +1366,9 @@ impl Render for Page {
             .overflow_hidden()
             .bg(theme::editor())
             .relative()
-            // A hairline ring while the keys go to the shell (Design round 82, `t=keys`).
-            .when(self.focused, |s| s.border_1().border_color(theme::focus()))
+            // A hairline ring with the keys line (Design round 82, `t=keys`): the shell has the keys, ⌘ held. The
+            // block cursor says it otherwise (The Design's 186–206).
+            .when(keys_line, |s| s.border_1().border_color(theme::focus()))
             .child(bar)
             .children(crate::find::render_bar(self, cx))
             .child(body)
@@ -1324,8 +1383,16 @@ impl Render for Page {
         if let Some(form) = crate::save::render(self, window, cx) {
             pane = pane.child(form);
         }
+        if let Some(chip) = crate::comment::render_sent(self, cx) {
+            pane = pane.child(chip);
+        }
         if let Some(id) = self.closing
-            && let Some(card) = self.render_close(id, cx)
+            && let Some(card) = self.render_close(id, None, cx)
+        {
+            pane = pane.child(card);
+        } else if let Some(tab) = self.closing_tab
+            && let Some(page) = self.store.read(cx).page_of(tab)
+            && let Some(card) = self.render_close(page, Some(tab), cx)
         {
             pane = pane.child(card);
         }

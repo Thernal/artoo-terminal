@@ -94,6 +94,8 @@ pub struct Shared {
     pub call: Option<(String, SystemTime)>,
     /// The shell ended, with its code.
     pub exited: Option<i32>,
+    /// A snapshot's own time for this terminal (`1337;ArtooAt`): its commands start and end then.
+    own: Option<SystemTime>,
     /// A mark's link is open over the prompt being printed.
     link_open: bool,
 }
@@ -496,7 +498,7 @@ impl Reader {
         let Ok(mut s) = self.shared.lock() else {
             return None;
         };
-        let now = crate::clock::now();
+        let now = s.own.unwrap_or_else(crate::clock::now);
         match said {
             Said::Prompt => {
                 s.integrated = true;
@@ -559,6 +561,14 @@ impl Reader {
             Said::Call(words) => {
                 s.call = Some((words, now));
                 Some(Wake::Call)
+            }
+            Said::Clock(secs) => {
+                crate::clock::set_day_time(secs);
+                None
+            }
+            Said::Own(secs) => {
+                s.own = crate::clock::at_day_time(secs);
+                None
             }
         }
     }

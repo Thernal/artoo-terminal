@@ -111,7 +111,9 @@ impl Page {
             return;
         };
         let before = find.current.and_then(|i| find.hits.get(i).copied());
-        let (hits, bad) = search(&engine, &find.query, find.case, find.word, find.regex);
+        // Smart case: a capital in the words matches case, as Match case would (The Design's 181: FAILED, 1 of 3).
+        let case = find.case || find.query.chars().any(char::is_uppercase);
+        let (hits, bad) = search(&engine, &find.query, case, find.word, find.regex);
         find.bad = bad;
         // The hit picked stays picked; else the first on screen, or the nearest above it.
         let top = Line(-(engine.term.lock().grid().display_offset() as i32));

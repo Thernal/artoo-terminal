@@ -260,7 +260,8 @@ pub fn open(page: &mut Page, found: &Found, cx: &mut Context<Page>) {
 /// What a link under ⌘ says, by it: where it goes and how (round 33, L1a).
 pub fn render_tip(found: &Found, m: Metrics, gutter: f32, offset: usize) -> AnyElement {
     let (title, line) = match &found.target {
-        Target::Url(url) => (format!("Open {url} in your browser"), "⌘-click".to_owned()),
+        // Where it goes, no keys said (The Design's 179).
+        Target::Url(url) => (format!("Open {url} in your browser"), String::new()),
         Target::File { path, rel, line } => {
             let name = path
                 .file_name()
@@ -268,13 +269,10 @@ pub fn render_tip(found: &Found, m: Metrics, gutter: f32, offset: usize) -> AnyE
                 .unwrap_or_default();
             let at = line.map(|l| format!(" at line {l}")).unwrap_or_default();
             match rel {
-                Some(rel) => (
-                    format!("Open {name}{at} in Code"),
-                    format!("{}  ⌘-click", short(rel)),
-                ),
+                Some(rel) => (format!("Open {name}{at} in Code"), short(rel)),
                 None => (
                     format!("Open {name} in its app"),
-                    format!("{}  ⌘-click", crate::page::home_relative(path)),
+                    crate::page::home_relative(path),
                 ),
             }
         }
@@ -299,12 +297,14 @@ pub fn render_tip(found: &Found, m: Metrics, gutter: f32, offset: usize) -> AnyE
                 .text_color(theme::text())
                 .child(title),
         )
-        .child(
-            div()
-                .text_size(px(11.))
-                .text_color(theme::muted())
-                .child(line),
-        )
+        .when(!line.is_empty(), |s| {
+            s.child(
+                div()
+                    .text_size(px(11.))
+                    .text_color(theme::muted())
+                    .child(line),
+            )
+        })
         .into_any_element()
 }
 

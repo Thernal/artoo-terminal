@@ -61,23 +61,29 @@ pub fn output_text(engine: &Engine, id: u32) -> Option<String> {
     Some(text.trim_end().to_owned())
 }
 
-/// The mark's command and how it ended, as its tooltip says it: `./gradlew test · exit 1`, `14 s · 10:47`.
+/// The mark's command and how it ended, as its tooltip says it (The Design's 185): `./gradlew test`, `exit 1 · 14 s ·
+/// 10:47`.
 pub fn tip_of(m: &Mark) -> (String, String) {
-    let cmd = m.command.clone().unwrap_or_else(|| "A command".into());
-    let title = match (m.exit, m.running()) {
-        (_, true) => format!("{cmd} · running"),
-        (Some(c), _) if c != 0 => format!("{cmd} · exit {c}"),
-        _ => cmd,
+    let title = m.command.clone().unwrap_or_else(|| "A command".into());
+    let how = match (m.exit, m.running()) {
+        (_, true) => Some("running".to_owned()),
+        (Some(c), _) if c != 0 => Some(format!("exit {c}")),
+        _ => None,
     };
-    let line = match (m.started, m.ended) {
-        (Some(s), Some(e)) => format!(
-            "{} · {} · ⌘↑ ⌘↓ steps between commands",
+    let when = match (m.started, m.ended) {
+        (Some(s), Some(e)) => Some(format!(
+            "{} · {}",
             took(e.duration_since(s).unwrap_or_default()),
-            clock(s)
-        ),
-        (Some(s), None) => format!("since {} · ⌘↑ ⌘↓ steps between commands", clock(s)),
-        _ => "⌘↑ ⌘↓ steps between commands".into(),
+            clock(e)
+        )),
+        (Some(s), None) => Some(format!("since {}", clock(s))),
+        _ => None,
     };
+    let line = [how, when]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ");
     (title, line)
 }
 
@@ -268,6 +274,10 @@ pub fn render_over(
                         let at = e.position;
                         weak.update(cx, |p, cx| {
                             let groups = menu_items(p, id, cx);
+                            // The command and its output lit under the menu (The Design's 195).
+                            p.menu_band = (p.engine(cx).and_then(|e| output_of(&e, id)))
+                                .map(|(start, _, to)| (start, to));
+                            cx.notify();
                             p.frame.menu(at, groups, cx);
                         })
                         .ok();
@@ -281,8 +291,10 @@ pub fn render_over(
         && let Some(mk) = mark(id)
     {
         let now = crate::clock::now();
+        let since = mk.started.map(clock).unwrap_or_default();
+        // Running: when it started and how long since, `10:39 · 12m` (The Design's 186).
         let state = match (mk.running(), mk.started, mk.ended, mk.exit) {
-            (true, Some(s), _, _) => format!("running · {}", ago(s, now)),
+            (true, Some(s), _, _) => format!("{since} · {}", ago(s, now)),
             (_, Some(s), Some(e), Some(c)) if c != 0 => format!(
                 "exit {c} · {}",
                 took(e.duration_since(s).unwrap_or_default())
@@ -290,12 +302,9 @@ pub fn render_over(
             (_, Some(s), Some(e), _) => took(e.duration_since(s).unwrap_or_default()),
             _ => String::new(),
         };
-        let cmd = mk.command.clone().unwrap_or_default();
-        let since = mk.started.map(clock).unwrap_or_default();
-        let tip_line = if mk.running() {
-            format!("{since} · it still runs")
-        } else {
-            format!("{since} · {state}")
+        let tip_line = match (mk.running(), mk.started) {
+            (true, Some(s)) => format!("{since} · {} ago", ago(s, now)),
+            _ => format!("{since} · {state}"),
         };
         let weak = cx.weak_entity();
         out.push(
@@ -313,11 +322,18 @@ pub fn render_over(
                 .border_b_1()
                 .border_color(theme::island_border())
                 .cursor_pointer()
+                // ↑: a click goes back up to it (The Design's 186).
+                .child(
+                    div().flex_none().w(gpui::px(14.)).ml(gpui::px(4.)).child(
+                        icons::icon("arrow-up")
+                            .size(px(12.))
+                            .text_color(theme::faint()),
+                    ),
+                )
                 .child(
                     div()
                         .flex_1()
                         .h(gpui::px(m.cell_h))
-                        .ml(gpui::px(14.))
                         .relative()
                         .child(Screen::line(engine.clone(), line, m, gutter)),
                 )
@@ -328,7 +344,7 @@ pub fn render_over(
                         .text_color(theme::faint())
                         .child(state),
                 )
-                .tip_two(format!("Back to where {cmd} started"), tip_line)
+                .tip_two("Back to where it started", tip_line)
                 .on_click(move |_, _, cx| {
                     weak.update(cx, |p, cx| go_to(p, id, cx)).ok();
                 })
@@ -388,7 +404,7 @@ fn render_strip(page: &Page, y: f32, h: f32, r: &Restored, cx: &mut Context<Page
         .border_b_1()
         .border_color(theme::island_border())
         .child(
-            icons::icon("circle-stop")
+            icons::icon("square")
                 .size(px(13.))
                 .text_color(theme::muted()),
         )
@@ -409,13 +425,14 @@ fn render_strip(page: &Page, y: f32, h: f32, r: &Restored, cx: &mut Context<Page
                     "The shell stopped when Artoo quit"
                 }),
         )
-        .child(div().flex_1())
+        // The time right after the words, as The Design has it (178).
         .child(
             div()
                 .text_size(px(11.))
                 .text_color(theme::faint())
                 .child(clock(r.at)),
         )
+        .child(div().flex_1())
         .children(again)
         .into_any_element()
 }

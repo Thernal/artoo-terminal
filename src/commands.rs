@@ -92,6 +92,43 @@ pub fn save(root: &Path, c: Command) {
     keep(root, &list);
 }
 
+/// Command `old` of `root` replaced by `c` in its place (Edit command, The Design's 205); `c` added when there is
+/// no `old`.
+pub fn replace(root: &Path, old: &str, c: Command) {
+    let mut list = of(root);
+    list.retain(|k| k.name == old || k.name != c.name);
+    match list.iter_mut().find(|k| k.name == old) {
+        Some(k) => *k = c,
+        None => list.push(c),
+    }
+    keep(root, &list);
+}
+
+/// Command `name` of `root` gone (Delete, The Design's 206).
+pub fn remove(root: &Path, name: &str) {
+    let mut list = of(root);
+    list.retain(|k| k.name != name);
+    keep(root, &list);
+}
+
+/// A copy of command `name` right after it, `<name> copy` (Duplicate, The Design's 206).
+pub fn duplicate(root: &Path, name: &str) {
+    let mut list = of(root);
+    let Some(at) = list.iter().position(|k| k.name == name) else {
+        return;
+    };
+    let taken = |n: &str| list.iter().any(|k| k.name == n);
+    let base = format!("{name} copy");
+    let fresh = std::iter::once(base.clone())
+        .chain((2..).map(|n| format!("{base} {n}")))
+        .find(|n| !taken(n))
+        .unwrap_or(base);
+    let mut copy = list[at].clone();
+    copy.name = fresh;
+    list.insert(at + 1, copy);
+    keep(root, &list);
+}
+
 /// The repository's own commands, by where they come from: `Makefile`, `package.json`, `justfile`.
 pub fn repository(root: &Path) -> Vec<(&'static str, Vec<Command>)> {
     let mut out = Vec::new();
@@ -299,9 +336,53 @@ impl Page {
                 item
             })
             .collect();
-        let run_item = |c: Command, icon: &'static str| {
+        // Each command's own menu beside its row (The Design's 206): Run in the terminal on screen or a new one;
+        // yours also Edit…, Duplicate and Delete.
+        let own_menu = |c: &Command, own: bool| {
+            let act = |f: fn(&mut Page, &Command, &mut Context<Page>)| {
+                let (weak, c) = (weak.clone(), c.clone());
+                move |_: &mut Window, cx: &mut App| {
+                    weak.update(cx, |p, cx| f(p, &c, cx)).ok();
+                }
+            };
+            let mut groups = vec![vec![
+                MenuItem::new("Run", act(|p, c, cx| p.run_here(c, cx))).icon("play"),
+                MenuItem::new(
+                    "Run in a new terminal",
+                    act(|p, c, cx| p.run_command(c, false, cx)),
+                )
+                .icon("plus"),
+            ]];
+            if own {
+                groups.push(vec![
+                    MenuItem::new("Edit…", act(crate::save::open_edit)).icon("pencil"),
+                    MenuItem::new(
+                        "Duplicate",
+                        act(|p, c, cx| {
+                            duplicate(&p.root, &c.name);
+                            cx.notify();
+                        }),
+                    )
+                    .icon("copy"),
+                ]);
+                // The trash makes it the danger's, red (The Design's 206).
+                groups.push(vec![
+                    MenuItem::new(
+                        "Delete",
+                        act(|p, c, cx| {
+                            remove(&p.root, &c.name);
+                            cx.notify();
+                        }),
+                    )
+                    .icon("trash"),
+                ]);
+            }
+            groups
+        };
+        let run_item = |c: Command, icon: &'static str, own: bool| {
             let weak = weak.clone();
             let quiet = c.runs.clone();
+            let subs = own_menu(&c, own);
             MenuItem::new(c.name.clone(), move |window: &mut Window, cx: &mut App| {
                 let alt = window.modifiers().alt;
                 let c = c.clone();
@@ -309,6 +390,7 @@ impl Page {
             })
             .icon(icon)
             .quiet(quiet)
+            .subs(subs)
         };
         let mut runs: Vec<MenuItem> = vec![{
             let weak = weak.clone();
@@ -319,13 +401,15 @@ impl Page {
             .icon("terminal")
             .quiet(shell)
         }];
-        runs.extend(of(&root).into_iter().map(|c| run_item(c, "terminal")));
+        runs.extend(of(&root).into_iter().map(|c| run_item(c, "terminal", true)));
         let mut groups: Vec<(Option<&'static str>, Vec<MenuItem>)> =
             vec![(Some("Opens in"), opens), (Some("Runs"), runs)];
         for (from, list) in repository(&root) {
             groups.push((
                 Some(from),
-                list.into_iter().map(|c| run_item(c, "wrench")).collect(),
+                list.into_iter()
+                    .map(|c| run_item(c, "wrench", false))
+                    .collect(),
             ));
         }
         let frame = self.frame.clone();
@@ -339,6 +423,20 @@ impl Page {
             ],
         ));
         self.frame.titled_menu(at, groups, cx);
+    }
+
+    /// Run: command `c` run in the terminal on screen when it is at its prompt, else in a new one (The Design's 206).
+    pub fn run_here(&mut self, c: &Command, cx: &mut Context<Self>) {
+        let Some(id) = self
+            .terminal(cx)
+            .filter(|t| t.busy().is_none())
+            .map(|t| t.id)
+        else {
+            return self.run_command(c, false, cx);
+        };
+        let line = c.runs.clone();
+        self.store.update(cx, |s, cx| s.type_line(id, &line, cx));
+        self.take_keys(cx);
     }
 
     /// Command `c`: a new terminal named after it, in its folder; with ⌥, typed into the one on screen, not run.

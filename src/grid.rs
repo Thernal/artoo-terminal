@@ -634,8 +634,9 @@ pub fn colour(c: Color, colors: &Colors, flags: Flags) -> Hsla {
         Color::Indexed(i) => indexed(i, colors),
     };
     let h: Hsla = rgba.into();
+    // Faint as The Design's restored lines (178): half the ink.
     if flags.contains(Flags::DIM) {
-        h.opacity(0.66)
+        h.opacity(0.5)
     } else {
         h
     }

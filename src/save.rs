@@ -7,6 +7,7 @@ use crate::page::{Page, home_relative};
 use artoo_plugin_sdk::gpui::{
     self, AnyElement, Context, FontWeight, KeyDownEvent, MouseButton, Window, div, prelude::*,
 };
+use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::input::{self, Area, Edit};
 use artoo_plugin_sdk::kit::toast::Tone;
 use artoo_plugin_sdk::kit::{controls, icons, px, theme};
@@ -26,6 +27,28 @@ pub struct Form {
     pub field: usize,
     /// The screen's row it opened under; none, at the top.
     pub row: Option<usize>,
+    /// The command it edits, by its name (Edit command, The Design's 205); none for a new one.
+    pub editing: Option<String>,
+}
+
+/// Edit command (The Design's 205): command `c` in the form, from its menu in New terminal ▾, beside where that menu
+/// was; a trash at its foot deletes it.
+pub fn open_edit(page: &mut Page, c: &Command, cx: &mut Context<Page>) {
+    let mut name_area = Area::new(c.name.clone());
+    name_area.edit.select_all();
+    page.save = Some(Form {
+        name: c.name.clone(),
+        name_area,
+        runs: c.runs.clone(),
+        runs_area: Area::new(c.runs.clone()),
+        opens_in: c.opens_in.clone().unwrap_or_else(|| page.root.clone()),
+        field: 0,
+        row: None,
+        editing: Some(c.name.clone()),
+    });
+    page.frame.take_keyboard(INPUT, cx);
+    page.focused = false;
+    cx.notify();
 }
 
 /// The form, for mark `id`'s command (none: the last command), on the page on screen.
@@ -70,6 +93,7 @@ pub fn open_from_mark(page: &mut Page, id: Option<u32>, cx: &mut Context<Page>) 
         opens_in,
         field: if runs.is_empty() { 1 } else { 0 },
         row,
+        editing: None,
     });
     page.frame.take_keyboard(INPUT, cx);
     page.focused = false;
@@ -90,7 +114,13 @@ pub fn suggested_name(runs: &str) -> String {
         Some(t) if !t.is_empty() => {
             let parts: Vec<&str> = t.split([':', '/']).filter(|p| !p.is_empty()).collect();
             let tail = &parts[parts.len().saturating_sub(2)..];
-            tail.join(" ")
+            // A test task runs tests: `login tests` (The Design's 197).
+            let name = tail.join(" ");
+            if name == "test" || name.ends_with(" test") {
+                format!("{name}s")
+            } else {
+                name
+            }
         }
         _ => program,
     }
@@ -141,14 +171,15 @@ impl Page {
             return;
         }
         let opens_in = (form.opens_in != self.root).then_some(form.opens_in);
-        commands::save(
-            &self.root,
-            Command {
-                name: name.clone(),
-                runs: runs.clone(),
-                opens_in,
-            },
-        );
+        let c = Command {
+            name: name.clone(),
+            runs: runs.clone(),
+            opens_in,
+        };
+        match &form.editing {
+            Some(old) => commands::replace(&self.root, old, c),
+            None => commands::save(&self.root, c),
+        }
         let mut toast = Toast::new(format!("Saved {name}"));
         toast.about = Some(runs);
         toast.tone = Some(Tone::Success);
@@ -192,6 +223,12 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
     let m = page.metrics?;
     let weak = cx.weak_entity();
     let top = 36. + 10. + form.row.map_or(0., |r| r as f32 * m.cell_h) + 4.;
+    // Edit command beside where New terminal ▾ was, under the tabs (The Design's 205).
+    let (left, top) = match form.editing {
+        Some(_) => (618., 158.),
+        None => (24., top),
+    };
+    let editing = form.editing.clone();
     let label = |text: &'static str| {
         div()
             .w(px(72.))
@@ -266,7 +303,7 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
         div()
             .absolute()
             .top(gpui::px(top))
-            .left(px(24.))
+            .left(px(left))
             .child(input_box(
                 artoo_plugin_sdk::kit::components::floating_card()
                     .id("tm-save")
@@ -281,7 +318,11 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
                             .text_size(px(13.))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme::text())
-                            .child("Save as command"),
+                            .child(if editing.is_some() {
+                                "Edit command"
+                            } else {
+                                "Save as command"
+                            }),
                     )
                     .child(
                         div()
@@ -308,8 +349,38 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
                         div()
                             .pt(px(4.))
                             .flex()
+                            .items_center()
                             .justify_end()
                             .gap(px(8.))
+                            // Delete, the trash at the foot's start, red (The Design's 205).
+                            .children(editing.map(|old| {
+                                let weak = weak.clone();
+                                div().flex_1().child(
+                                    artoo_plugin_sdk::kit::components::button(
+                                        "tm-save-delete",
+                                        artoo_plugin_sdk::kit::components::Kind::Quiet,
+                                        artoo_plugin_sdk::kit::components::Size::Row,
+                                    )
+                                    .w(px(28.))
+                                    .px(px(0.))
+                                    .child(
+                                        icons::icon("trash")
+                                            .size(px(14.))
+                                            .text_color(theme::removed()),
+                                    )
+                                    .tip("Delete")
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            weak.update(cx, |p, cx| {
+                                                commands::remove(&p.root, &old);
+                                                p.save = None;
+                                                p.take_keys(cx);
+                                            })
+                                            .ok();
+                                        },
+                                    ),
+                                )
+                            }))
                             .child(
                                 controls::outline_button("Cancel")
                                     .id("tm-save-cancel")
@@ -345,7 +416,7 @@ mod tests {
     fn a_command_is_named_after_its_task() {
         assert_eq!(
             suggested_name("./gradlew :feature:login:test"),
-            "login test"
+            "login tests"
         );
         assert_eq!(suggested_name("make db-up"), "db-up");
         assert_eq!(suggested_name("claude"), "claude");

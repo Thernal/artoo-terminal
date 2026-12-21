@@ -151,10 +151,11 @@ fn commands() -> Vec<Action> {
         a(
             "terminal.save",
             Box::new(SaveLastCommand),
-            "Save last command…",
+            // The Design's palette (196): Save as command…, the last command saved.
+            "Save as command…",
         )
-        .icon("bookmark-plus")
-        .here("Save last command…")
+        .icon("bookmark")
+        .here("Save as command…")
         .order(66),
         a(
             "terminal.run-restored",
@@ -363,6 +364,13 @@ fn install(cx: &mut App) {
                 cx,
             ),
             input(
+                bar::NAME_INPUT,
+                |p| p.naming.is_some(),
+                Page::name_key,
+                notify,
+                cx,
+            ),
+            input(
                 list::INPUT,
                 |p| p.list.keys,
                 Page::list_key,
@@ -495,18 +503,7 @@ fn row_mark(store: &Entity<store::Store>, route: &Route, cx: &App) -> Option<Row
     let s = store.read(cx);
     // A page's row tells of its tabs': the first that asks for you, the first that ended while away.
     let call = s.tabs(page).find_map(|t| t.call.as_ref().map(|c| (t, c)));
-    let call = call.map(|(t, (words, at))| {
-        let who = t
-            .busy()
-            .map(|b| store::command_name(&b))
-            .unwrap_or_else(|| t.name.clone());
-        let line = if words.is_empty() {
-            page::clock(*at)
-        } else {
-            format!("{words} · {}", page::clock(*at))
-        };
-        (format!("{who} asks for you"), line)
-    });
+    let call = call.map(|(t, (words, at))| bar::asks(t, words, *at));
     let end = s.tabs(page).find_map(|t| t.away.as_ref()).map(|e| {
         let (title, line) = notify::words(e);
         if e.failed() {
@@ -521,7 +518,22 @@ fn row_mark(store: &Entity<store::Store>, route: &Route, cx: &App) -> Option<Row
 }
 
 /// `terminal:` the space; `terminal:new=<command>` a terminal running it; then, `&` after it, `find=<text>`, `list`,
-/// `save`, `comment`, `close` — each a moment of the design, once the shell has drawn its prompt.
+/// `save`, `comment`, `close` (the page), `closetab` (the terminal on screen), `tab=<command>` — each a moment of the design, once the shell has drawn its prompt.
+/// A command may name its terminal, `tests~<command>`, and hold several lines, `;` between them. More: `show=<n>` the
+/// page's nth tab in front, `edit=<name>` a command in Edit command, `naming=<typed>` the tab on screen in its name's
+/// field,
+/// `saved=<name>` the last command saved as `name`, `sent=<words>` a comment sent, under the last line before the
+/// prompt.
+/// A snapshot's command, `+` its spaces and `;` between its lines, and the name before a `~` when it has one.
+fn named(cmd: &str) -> (Option<String>, Option<String>) {
+    let (name, cmd) = match cmd.split_once('~') {
+        Some((name, cmd)) => (Some(name.replace('+', " ")), cmd),
+        None => (None, cmd),
+    };
+    let cmd = (!cmd.is_empty()).then(|| cmd.replace('+', " ").replace(';', "\r"));
+    (name, cmd)
+}
+
 fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -> Snap {
     Rc::new(move |arg: &str, cx: &mut App| {
         frame.go_space(SPACE, cx);
@@ -529,8 +541,8 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
         if let Some(first) = parts.first().cloned()
             && let Some(cmd) = first.strip_prefix("new=")
         {
-            let cmd = (!cmd.is_empty()).then(|| cmd.replace('+', " "));
-            view.update(cx, |p, cx| p.open_new(None, cmd, None, cx));
+            let (name, cmd) = named(cmd);
+            view.update(cx, |p, cx| p.open_new(None, cmd, name, cx));
             parts.remove(0);
         }
         if parts.is_empty() {
@@ -538,6 +550,19 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
         }
         let view = view.clone();
         cx.spawn(async move |cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(2500))
+                .await;
+            view.update(cx, |p, cx| {
+                for part in &parts {
+                    // Another tab in the page, running what it says (Design round 82, A1).
+                    if let Some(cmd) = part.strip_prefix("tab=") {
+                        let (name, cmd) = named(cmd);
+                        p.open_new(None, cmd, name, cx);
+                    }
+                }
+            });
+            // What needs the tabs open and their commands done: a while later.
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(2500))
                 .await;
@@ -555,16 +580,66 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
                         ("list", _) => p.show_list(cx),
                         ("save", _) => save::open_from_mark(p, None, cx),
                         ("comment", _) => comment::open(p, cx),
+                        // The terminal on screen alone (177).
+                        ("closetab", _) => {
+                            if let Some(id) = p.shown {
+                                p.may_close_tab(id, cx);
+                            }
+                        }
                         ("close", _) => {
                             if let Some(page) = p.shown.and_then(|id| p.store.read(cx).page_of(id))
                             {
                                 p.may_close(page, cx);
                             }
                         }
-                        // Another tab in the page, running what it says (Design round 82, A1).
-                        ("tab", cmd) => {
-                            let cmd = (!cmd.is_empty()).then(|| cmd.replace('+', " "));
-                            p.open_new(None, cmd, None, cx);
+                        ("show", n) => {
+                            let n: usize = n.parse().unwrap_or(1);
+                            let page = p.shown.and_then(|id| p.store.read(cx).page_of(id));
+                            let id = page.and_then(|page| {
+                                p.store
+                                    .read(cx)
+                                    .tabs(page)
+                                    .nth(n.saturating_sub(1))
+                                    .map(|t| t.id)
+                            });
+                            if let Some(id) = id {
+                                p.show_tab(id, cx);
+                            }
+                        }
+                        ("edit", name) => {
+                            let name = name.replace('+', " ");
+                            let c = commands::of(&p.root).into_iter().find(|c| c.name == name);
+                            if let Some(c) = c {
+                                save::open_edit(p, &c, cx);
+                            }
+                        }
+                        ("naming", typed) => {
+                            if let Some(id) = p.shown {
+                                p.start_naming(id, cx);
+                            }
+                            if let Some(n) = &mut p.naming
+                                && !typed.is_empty()
+                            {
+                                n.text = typed.replace('+', " ");
+                                n.area = artoo_plugin_sdk::kit::input::Area::new(n.text.clone());
+                            }
+                        }
+                        ("saved", name) => {
+                            save::open_from_mark(p, None, cx);
+                            if let Some(f) = &mut p.save {
+                                f.name = name.replace('+', " ");
+                            }
+                            p.save_now(cx);
+                        }
+                        ("sent", words) => {
+                            let line = p.engine(cx).map(|e| e.term.lock().grid().cursor.point.line);
+                            if let Some(line) = line {
+                                p.show_sent(
+                                    alacritty_terminal::index::Line(line.0 - 3),
+                                    &words.replace('+', " "),
+                                    cx,
+                                );
+                            }
                         }
                         _ => {}
                     }
