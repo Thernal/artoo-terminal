@@ -389,7 +389,10 @@ fn draw(
     let grid = term.grid();
     let (rows_n, cols) = (grid.screen_lines(), grid.columns());
     let ground = theme::editor();
-    let selected = theme::selected();
+    // The Design's `--tint-accent-30` behind lines picked (180), `--tint-accent-14` behind the lines a comment is on
+    // (174).
+    let accent: Hsla = theme::accent().into();
+    let (selected, banded) = (accent.opacity(0.3), accent.opacity(0.14));
     // The design's `--code-05`: the hit picked filled, the others at 30 %.
     let hit: Hsla = theme::code(5);
     let mut rows = Vec::with_capacity(rows_n);
@@ -471,10 +474,9 @@ fn draw(
             let ground_now = match hit_ground {
                 Some(true) => Some(hit),
                 Some(false) => Some(hit.opacity(0.3)),
-                None if in_selection
-                    || look.band.is_some_and(|(a, b)| a <= pt.line && pt.line <= b) =>
-                {
-                    Some(selected.into())
+                None if in_selection => Some(selected),
+                None if look.band.is_some_and(|(a, b)| a <= pt.line && pt.line <= b) => {
+                    Some(banded)
                 }
                 None => bg,
             };

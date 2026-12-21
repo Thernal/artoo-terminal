@@ -324,11 +324,36 @@ impl Settings {
                         .child(label("Opens in"))
                         .child(opens),
                 )
+                // A saved command's trash at the foot's start, Cancel and Save at its end (The Design's 200).
                 .child(
                     div()
                         .flex()
-                        .justify_end()
+                        .items_center()
                         .gap(px(8.))
+                        .children(e.at.map(|at| {
+                            let bin = weak.clone();
+                            components::button(
+                                "tm-set-form-bin",
+                                components::Kind::Quiet,
+                                components::Size::Inner,
+                            )
+                            .w(px(22.))
+                            .px(px(0.))
+                            .child(
+                                icons::icon("trash")
+                                    .size(px(14.))
+                                    .text_color(theme::removed()),
+                            )
+                            .tip("Delete")
+                            .on_click(move |_, _, cx| {
+                                bin.update(cx, |s, cx| {
+                                    s.frame.leave_keyboard(INPUT, cx);
+                                    s.delete(at, cx)
+                                })
+                                .ok();
+                            })
+                        }))
+                        .child(div().flex_1())
                         .child(
                             controls::outline_button("Cancel")
                                 .id("tm-set-cancel")

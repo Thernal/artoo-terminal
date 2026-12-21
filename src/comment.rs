@@ -9,6 +9,7 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
 use artoo_plugin_sdk::agents::places::{self, Kind};
 use artoo_plugin_sdk::agents::tab::Agents;
+use artoo_plugin_sdk::core::markdown::Helper;
 use artoo_plugin_sdk::gpui::{
     self, AnyElement, App, Context, FontWeight, KeyDownEvent, MouseButton, Window, div, prelude::*,
 };
@@ -203,6 +204,17 @@ impl Page {
             }
             _ => {}
         }
+        // The request composer's helper keys: ⌘B, ⌘⇧E, ⌘⇧K.
+        let helper = match (k.key.as_str(), k.modifiers.platform, k.modifiers.shift) {
+            ("b", true, false) => Some(Helper::Bold),
+            ("e", true, true) => Some(Helper::Code),
+            ("k", true, true) => Some(Helper::Link),
+            _ => None,
+        };
+        if let Some(h) = helper {
+            self.apply_helper(h, cx);
+            return Typed::Kept;
+        }
         match input::edit_text(&mut card.area.edit, k, cx) {
             Edit::Enter { .. } => card.area.edit.insert("\n"),
             Edit::Ignored => return Typed::Kept,
@@ -211,6 +223,16 @@ impl Page {
         card.body = card.area.edit.text().to_owned();
         cx.notify();
         Typed::Kept
+    }
+
+    /// A writing helper of the card's tools on its selection or at its caret, as the request's composer applies it.
+    pub fn apply_helper(&mut self, h: Helper, cx: &mut Context<Self>) {
+        let Some(card) = &mut self.comment else {
+            return;
+        };
+        artoo_plugin_sdk::core::markdown::apply(&mut card.area.edit, h);
+        card.body = card.area.edit.text().to_owned();
+        cx.notify();
     }
 
     /// Send: the comment added and sent at once to its chat, the card gone, `Sent to Claude` with Show.
@@ -356,6 +378,20 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
     let chat = page.chat_of(cx);
     let weak = cx.weak_entity();
     let (menu, send, cancel) = (weak.clone(), weak.clone(), weak.clone());
+    // The request composer's writing tools (The Design's 174): bold, code, link, a list.
+    let tools = [Helper::Bold, Helper::Code, Helper::Link, Helper::Bullet].map(|h| {
+        let (glyph, tip) = artoo_plugin_sdk::kit::markdown::helper_look(h);
+        let weak = weak.clone();
+        artoo_plugin_sdk::kit::components::icon_button(
+            gpui::SharedString::from(format!("tm-comment-{glyph}")),
+            glyph,
+            artoo_plugin_sdk::kit::components::Size::Row,
+        )
+        .tip(tip)
+        .on_click(move |_, _, cx| {
+            weak.update(cx, |p, cx| p.apply_helper(h, cx)).ok();
+        })
+    });
     // The chat it goes to a chip in the agent's colour, as the request's composer has it (Design round 75, B2).
     let session = div()
         .id("tm-comment-chat")
@@ -412,6 +448,9 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
                 artoo_plugin_sdk::kit::components::floating_card()
                     .id("tm-comment")
                     .occlude()
+                    // Edged in the agent's colour, as a comment for the agent is (The Design's 174).
+                    .border_1()
+                    .border_color(tint(theme::agent(), 0.5))
                     .w(px(520.))
                     .flex()
                     .flex_col()
@@ -456,15 +495,16 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
                             .min_h(px(40.))
                             .child(field),
                     )
-                    // × and Send at its foot, Send in the agent's colour.
+                    // The tools, then × and Send at its foot, Send in the agent's colour.
                     .child(
                         div()
                             .px(px(10.))
                             .pb(px(8.))
                             .flex()
                             .items_center()
-                            .justify_end()
                             .gap(px(6.))
+                            .child(div().flex().items_center().gap(px(1.)).children(tools))
+                            .child(div().flex_1())
                             .child(
                                 artoo_plugin_sdk::kit::components::icon_button(
                                     "tm-comment-cancel",

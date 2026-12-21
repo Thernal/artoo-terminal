@@ -315,12 +315,10 @@ pub fn render_bar(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
         |p: &mut Page| p.find.as_mut().map(|f| &mut f.area),
         weak.clone(),
     );
+    // A row of its own between the head and the output, the output under it (The Design's 181), not over its first lines.
     Some(
         div()
-            .absolute()
-            .top(px(36.))
-            .left_0()
-            .right_0()
+            .flex_none()
             .child(input_box(
                 div()
                     .id("tm-find")

@@ -932,7 +932,8 @@ impl Page {
                 .text_color(theme::text())
                 .child(text)
         };
-        let plain = |text: String| div().child(text);
+        // Plain words, each its own piece of the row so the sentence wraps around a command's code as text does.
+        let plain = |text: String| sentence(&text);
         // One terminal: what runs in it; a page of more: how many close, and which still runs something (Design
         // round 82, A4c).
         let (title, words, button): (String, Vec<gpui::Div>, String) = if tabs.len() == 1 {
@@ -942,22 +943,29 @@ impl Page {
                 .unwrap_or_else(|| first.name.clone());
             (
                 format!("Close {}?", first.name),
-                vec![
-                    code(what),
-                    plain("\u{a0}is still running. Closing the terminal stops it.".into()),
-                ],
+                std::iter::once(code(what))
+                    .chain(plain(
+                        " is still running. Closing the terminal stops it.".into(),
+                    ))
+                    .collect(),
                 "Stop and close".into(),
             )
         } else {
             let name = s.page_name(page).unwrap_or_else(|| first.name.clone());
             let n = tabs.len();
-            let mut words = vec![plain(if busy.is_empty() {
-                format!("Its {n} terminals close with it.")
-            } else {
-                format!("Its {n} terminals close with it, and closing stops what still runs:")
-            })];
+            // None running: how many close; one: which and what it runs, in the sentence (The Design's 203); more: a
+            // line each.
+            let mut words = plain(match busy.as_slice() {
+                [] => format!("Its {n} terminals close with it."),
+                [(who, _)] => format!("Its {n} terminals close with it: {who} is still running "),
+                _ => format!("Its {n} terminals close with it, and closing stops what still runs:"),
+            });
+            if let [(_, what)] = busy.as_slice() {
+                words.push(code(what.clone()));
+                words.extend(plain(", and closing stops it.".into()));
+            }
             // A line each: the terminal, what runs in it.
-            for (who, what) in &busy {
+            for (who, what) in busy.iter().filter(|_| busy.len() > 1) {
                 words.push(
                     div()
                         .w_full()
@@ -1155,6 +1163,22 @@ pub fn home_relative(path: &Path) -> String {
     }
 }
 
+/// `text`'s words as pieces, a space after each that had one, so a row of them wraps between words.
+fn sentence(text: &str) -> Vec<gpui::Div> {
+    let mut out = Vec::new();
+    let mut word = String::new();
+    for ch in text.chars() {
+        word.push(if ch == ' ' { '\u{a0}' } else { ch });
+        if ch == ' ' {
+            out.push(div().child(std::mem::take(&mut word)));
+        }
+    }
+    if !word.is_empty() {
+        out.push(div().child(word));
+    }
+    out
+}
+
 /// How long ago: `14s`, `12m`, `3h`, `2d`.
 pub fn ago(t: SystemTime, now: SystemTime) -> String {
     let s = now.duration_since(t).unwrap_or_default().as_secs();
@@ -1287,14 +1311,12 @@ impl Render for Page {
             // A hairline ring while the keys go to the shell (Design round 82, `t=keys`).
             .when(self.focused, |s| s.border_1().border_color(theme::focus()))
             .child(bar)
+            .children(crate::find::render_bar(self, cx))
             .child(body)
             .children(keys_line.then(|| self.render_keys()));
         if let Some(found) = &self.link {
             let offset = engine.term.lock().grid().display_offset();
             pane = pane.child(crate::links::render_tip(found, metrics, gutter, offset));
-        }
-        if let Some(find) = crate::find::render_bar(self, cx) {
-            pane = pane.child(find);
         }
         if let Some(card) = crate::comment::render(self, window, cx) {
             pane = pane.child(card);
