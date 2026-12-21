@@ -261,23 +261,13 @@ impl Settings {
                 ))
         };
         let (menu, cancel, save) = (weak.clone(), weak.clone(), weak.clone());
-        let opens = div()
-            .id("tm-set-opens")
+        // The kit's field as Name and Runs are, its folder in the interface's type (The Design's 200).
+        let opens = artoo_plugin_sdk::kit::components::field_frame("tm-set-opens", false, 32.)
             .flex_1()
             // Its path cut at its front, its folder's name kept, within the card (the owner, 2026-12-05: it ran over).
             .min_w_0()
             .gap(px(6.))
-            .h(px(32.))
-            .px(px(8.))
-            .flex()
-            .items_center()
-            .rounded(px(6.))
-            // A field as the others are, on the form's fill (The Design's 200).
-            .bg(theme::overlay(3))
-            .border_1()
-            .border_color(theme::island_border())
             .cursor_pointer()
-            .font_family(theme::code_font())
             .text_size(px(13.))
             .child(
                 artoo_plugin_sdk::kit::hover::path("tm-set-opens-path", home_relative(&e.opens_in))

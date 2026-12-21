@@ -73,14 +73,15 @@ pub fn render_sent(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
             .items_center()
             .gap(px(6.))
             .rounded(px(6.))
+            // The agent's colours, as what goes to it is drawn (the owner, 2026-12-22: The Design's 188).
             .border_1()
-            .border_color(theme::island_border())
-            .bg(theme::dialog())
+            .border_color(theme::tint(theme::T::Agent, 36))
+            .bg(theme::agent_bg())
             .text_size(px(12.))
             .child(
                 icons::icon("check")
                     .size(px(12.))
-                    .text_color(theme::added()),
+                    .text_color(theme::agent()),
             )
             .child(
                 div()

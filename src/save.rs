@@ -269,22 +269,14 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
             ))
     };
     let (menu_page, cancel, save) = (weak.clone(), weak.clone(), weak.clone());
-    let opens = div()
-        .id("tm-save-opens")
+    // The kit's field as Name and Runs are, its folder in the interface's type (the owner, 2026-12-22: The Design's
+    // 197 and 205, it stood out on the page's fill).
+    let opens = artoo_plugin_sdk::kit::components::field_frame("tm-save-opens", false, 32.)
         .flex_1()
         // Its path cut at its front, its folder's name kept, within the card (the owner, 2026-12-05: it ran over).
         .min_w_0()
         .gap(px(6.))
-        .h(px(32.))
-        .px(px(8.))
-        .flex()
-        .items_center()
-        .rounded(px(6.))
-        .border_1()
-        .border_color(theme::island_border())
-        .bg(theme::editor())
         .cursor_pointer()
-        .font_family(theme::code_font())
         .text_size(px(13.))
         .child(
             artoo_plugin_sdk::kit::hover::path("tm-save-opens-path", home_relative(&form.opens_in))
