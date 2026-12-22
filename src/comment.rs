@@ -1,7 +1,7 @@
 //! A comment for Claude on a terminal's lines (Design round 34, W1, W2): lines selected, or a command's output, with
 //! ⌥⌘C or the menus; a card under them with the place (`tests · 3 lines`), the session ▾, the composer
 //! (`Message Claude…`), Send. Sent at once with the lines' text, the command and its folder; nothing is left on the
-//! terminal; `Sent to Claude` for a moment, Show. In the chat it reads by its place, as a comment on code does.
+//! terminal, a toast says `Sent to Claude`, Show. In the chat it reads by its place, as a comment on code does.
 
 use crate::page::{Page, home_relative};
 use crate::store;
@@ -15,8 +15,9 @@ use artoo_plugin_sdk::gpui::{
 };
 use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::input::{self, Area, Edit};
-use artoo_plugin_sdk::kit::{controls, icons, px, theme};
+use artoo_plugin_sdk::kit::{icons, px, theme};
 use artoo_plugin_sdk::serde_json::{self, Value, json};
+use artoo_plugin_sdk::shell::Toast;
 use artoo_plugin_sdk::shell::{MenuItem, Typed, input_box};
 use std::path::Path;
 use std::rc::Rc;
@@ -43,71 +44,6 @@ pub struct Card {
     pub session: Option<String>,
     pub body: String,
     pub area: Area,
-}
-
-/// A comment just sent: the line it is drawn under, the comment's first line.
-pub struct Sent {
-    pub line: Line,
-    pub words: String,
-}
-
-/// `✓ Sent to Claude · <words>  Show` on the row under the lines the comment was on (The Design's 188).
-pub fn render_sent(page: &Page, cx: &mut Context<Page>) -> Option<AnyElement> {
-    let sent = page.sent.as_ref()?;
-    let m = page.metrics?;
-    let engine = page.engine(cx)?;
-    let offset = engine.term.lock().grid().display_offset() as i32;
-    let rows = engine.term.lock().grid().screen_lines() as i32;
-    let below = (sent.line.0 + offset + 1).clamp(0, (rows - 1).max(0));
-    // Across the row under the lines and the next, as The Design's 188 has it between the output and the prompt.
-    let top = 36. + 10. + below as f32 * m.cell_h + (2. * m.cell_h - 24.) / 2.;
-    Some(
-        div()
-            .absolute()
-            .top(px(top))
-            .left(px(20.))
-            .h(px(24.))
-            .pl(px(8.))
-            .pr(px(3.))
-            .flex()
-            .items_center()
-            .gap(px(6.))
-            .rounded(px(6.))
-            // The agent's colours, as what goes to it is drawn (the owner, 2026-12-22: The Design's 188).
-            .border_1()
-            .border_color(theme::tint(theme::T::Agent, 36))
-            .bg(theme::agent_bg())
-            .text_size(px(12.))
-            .child(
-                icons::icon("check")
-                    .size(px(12.))
-                    .text_color(theme::agent()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap(px(4.))
-                    .child(div().text_color(theme::muted()).child("Sent to"))
-                    .child(div().text_color(theme::text()).child("Claude"))
-                    .when(!sent.words.is_empty(), |d| {
-                        d.child(
-                            div()
-                                .text_color(theme::muted())
-                                .child(format!("· {}", sent.words)),
-                        )
-                    }),
-            )
-            .child(
-                controls::outline_button("Show")
-                    .id("tm-sent-show")
-                    .h(px(18.))
-                    .text_size(px(11.))
-                    .on_click(|_, window, cx| {
-                        window.dispatch_action(Box::new(crate::ShowAgents), cx)
-                    }),
-            )
-            .into_any_element(),
-    )
 }
 
 /// The kind of place, declared as the plugin installs: how it reads (`tests · 3 lines`), what the agent gets (the
@@ -300,7 +236,7 @@ impl Page {
         cx.notify();
     }
 
-    /// Send: the comment added and sent at once to its chat, the card gone, `Sent to Claude` with Show.
+    /// Send: the comment added and sent at once to its chat, the card gone, a toast `Sent to Claude` with Show.
     pub fn send_comment(&mut self, cx: &mut Context<Self>) {
         let Some(card) = self.comment.take() else {
             return;
@@ -340,8 +276,8 @@ impl Page {
             None => agents.send(vec![id], &root, cx),
         };
         if left.is_empty() {
-            // Under the lines it is on, for a moment, rather than a toast away from them (The Design's 188).
-            self.show_sent(card.to, &body, cx);
+            // A toast, nothing on the terminal (the owner, 2026-12-22: The Design's 188 card dropped).
+            self.show_sent(&body, cx);
         } else {
             // No chat took it: the Agents window asks which.
             self.frame
@@ -354,25 +290,13 @@ impl Page {
         cx.notify();
     }
 
-    /// `Sent to Claude` and the comment's words under line `line`, gone after a few seconds (kept in a snapshot).
-    pub fn show_sent(&mut self, line: Line, body: &str, cx: &mut Context<Self>) {
-        let words = body.lines().next().unwrap_or_default().to_owned();
-        self.sent = Some(Sent { line, words });
-        cx.notify();
-        if std::env::var_os("ARTOO_SNAPSHOT").is_some() {
-            return;
-        }
-        cx.spawn(async move |page, cx| {
-            cx.background_executor()
-                .timer(std::time::Duration::from_secs(6))
-                .await;
-            page.update(cx, |p, cx| {
-                p.sent = None;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
+    /// The toast `Sent to Claude`, the comment's first line under it, Show opening the Agents window.
+    pub fn show_sent(&mut self, body: &str, cx: &mut Context<Self>) {
+        let mut toast = Toast::new("Sent to Claude");
+        toast.about = body.lines().next().map(str::to_owned);
+        toast.tone = Some(artoo_plugin_sdk::kit::toast::Tone::Success);
+        toast.button = Some(("Show", Box::new(crate::ShowAgents)));
+        self.frame.toast(toast, cx);
     }
 
     fn session_menu(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {

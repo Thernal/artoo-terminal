@@ -43,7 +43,7 @@ fn state_of(
             .as_ref()
             .map(|(_, at)| ago(*at, now))
             .unwrap_or_default();
-        return (Some(("circle-help", theme::warning())), since);
+        return (Some((crate::glyphs::CIRCLE_HELP, theme::warning())), since);
     }
     if let Some(m) = t.running() {
         return (

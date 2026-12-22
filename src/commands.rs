@@ -408,7 +408,7 @@ impl Page {
             groups.push((
                 Some(from),
                 list.into_iter()
-                    .map(|c| run_item(c, "wrench", false))
+                    .map(|c| run_item(c, crate::glyphs::WRENCH, false))
                     .collect(),
             ));
         }

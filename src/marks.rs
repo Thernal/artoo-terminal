@@ -210,8 +210,9 @@ pub fn menu_items(page: &Page, id: u32, cx: &mut Context<Page>) -> Vec<Vec<MenuI
         "Save as command…",
         act(|p, id, cx| crate::save::open_from_mark(p, Some(id), cx)),
     )
-    .icon("bookmark-plus");
-    let select = MenuItem::new("Select output", act(select_output)).icon("text-select");
+    .icon(crate::glyphs::BOOKMARK_PLUS);
+    let select =
+        MenuItem::new("Select output", act(select_output)).icon(crate::glyphs::TEXT_SELECT);
     // Select output apart, under a rule, as the design draws it.
     vec![vec![comment, copy, again, save], vec![select]]
 }

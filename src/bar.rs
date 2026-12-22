@@ -375,7 +375,7 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, cx: &mut App) -> Option<B
             }
         })
         .icon("pencil"),
-        MenuItem::new("Clear", on(Page::clear)).icon("eraser"),
+        MenuItem::new("Clear", on(Page::clear)).icon(crate::glyphs::ERASER),
         MenuItem::new("Restart", on(Page::restart)).icon("rotate-ccw"),
         MenuItem::new(
             "Save last command…",

@@ -14,6 +14,7 @@ mod commands;
 mod comment;
 mod engine;
 mod find;
+mod glyphs;
 mod grid;
 mod keys;
 mod links;
@@ -188,6 +189,7 @@ fn kept_open<T: 'static>(
 }
 
 fn install(cx: &mut App) {
+    glyphs::add();
     agents::add_tools(cx);
     spaces::add(
         cx,
@@ -631,16 +633,7 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
                             }
                             p.save_now(cx);
                         }
-                        ("sent", words) => {
-                            let line = p.engine(cx).map(|e| e.term.lock().grid().cursor.point.line);
-                            if let Some(line) = line {
-                                p.show_sent(
-                                    alacritty_terminal::index::Line(line.0 - 3),
-                                    &words.replace('+', " "),
-                                    cx,
-                                );
-                            }
-                        }
+                        ("sent", words) => p.show_sent(&words.replace('+', " "), cx),
                         _ => {}
                     }
                 }

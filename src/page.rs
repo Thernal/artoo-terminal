@@ -66,8 +66,6 @@ pub struct Page {
     pub closing_tab: Option<u32>,
     pub comment: Option<crate::comment::Card>,
     pub save: Option<crate::save::Form>,
-    /// `Sent to Claude` under the lines a comment was on, for a moment (The Design's 188).
-    pub sent: Option<crate::comment::Sent>,
     /// A tab's name in its field, typed into (The Design's 201).
     pub naming: Option<crate::bar::Naming>,
     /// The side panel's list of terminals (⌘J).
@@ -115,7 +113,6 @@ impl Page {
             closing_tab: None,
             comment: None,
             save: None,
-            sent: None,
             naming: None,
             list: crate::list::List::default(),
             went_back: true,
@@ -670,6 +667,7 @@ impl Page {
             }),
         );
         paste.key = "⌘V";
+        let paste = paste.icon(crate::glyphs::CLIPBOARD);
         let mut all = MenuItem::new(
             "Select all",
             on(|p, cx| {
@@ -679,15 +677,14 @@ impl Page {
             }),
         );
         all.key = "⌘A";
-        let all = all.icon("text-select");
+        let all = all.icon(crate::glyphs::TEXT_SELECT);
         let mut find = MenuItem::new("Find…", on(Page::open_find)).icon("search");
         find.key = "⌘F";
-        // What the selection is, then what the screen is (Design round 82, B2); Paste waits for a clipboard glyph in
-        // a released SDK.
+        // What the selection is, then what the screen is (Design round 82, B2; The Design's 180).
         groups.push(vec![copy, paste, all]);
         groups.push(vec![
             find,
-            MenuItem::new("Clear", on(Page::clear)).icon("eraser"),
+            MenuItem::new("Clear", on(Page::clear)).icon(crate::glyphs::ERASER),
         ]);
         self.frame.menu(at, groups, cx);
     }
@@ -1398,9 +1395,6 @@ impl Render for Page {
         }
         if let Some(form) = crate::save::render(self, window, cx) {
             pane = pane.child(form);
-        }
-        if let Some(chip) = crate::comment::render_sent(self, cx) {
-            pane = pane.child(chip);
         }
         if let Some(id) = self.closing
             && let Some(card) = self.render_close(id, None, cx)
