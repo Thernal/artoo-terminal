@@ -802,6 +802,8 @@ impl Page {
             .flex()
             .items_center()
             .gap(px(14.))
+            // A shade over the page, a bar of its own (The Design's 173: overlay-02).
+            .bg(theme::overlay(2))
             .border_b_1()
             .border_color(theme::island_border())
             .child(folder)
@@ -936,6 +938,7 @@ impl Page {
         &self,
         page: u32,
         only: Option<u32>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let s = self.store.read(cx);
@@ -1005,68 +1008,84 @@ impl Page {
             )
         };
         let (cancel, stop) = (cx.weak_entity(), cx.weak_entity());
-        // Linear's alert: in the middle of the pane, the terminals dimmed behind it (Design round 82, A3 and A4c).
+        // Linear's alert: in the middle of the window, the whole app dimmed behind it, as The Design's 203 (the owner,
+        // 2026-12-22: not the terminal alone). Drawn over everything from the window's corner, its size.
+        let size = window.viewport_size();
+        let shade = div()
+            .id("tm-close-shade")
+            .occlude()
+            .w(size.width)
+            .h(size.height)
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(theme::scrim())
+            .child(
+                artoo_plugin_sdk::kit::components::floating_card()
+                    .id("tm-close")
+                    .occlude()
+                    .w(px(420.))
+                    .p(px(16.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(
+                        div()
+                            .text_size(px(15.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(title),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .text_size(px(13.))
+                            .text_color(theme::muted())
+                            .children(words),
+                    )
+                    .child(
+                        div()
+                            .pt(px(6.))
+                            .flex()
+                            .justify_end()
+                            .gap(px(8.))
+                            .child(
+                                controls::outline_button("Cancel")
+                                    .id("tm-close-cancel")
+                                    .on_click(move |_, _, cx| {
+                                        cancel
+                                            .update(cx, |p, cx| {
+                                                p.closing = None;
+                                                p.closing_tab = None;
+                                                cx.notify()
+                                            })
+                                            .ok();
+                                    }),
+                            )
+                            .child(
+                                controls::danger_button(&button)
+                                    .id("tm-close-stop")
+                                    .on_click(move |_, _, cx| {
+                                        stop.update(cx, |p, cx| p.stop_and_close(cx)).ok();
+                                    }),
+                            ),
+                    ),
+            );
         Some(
             div()
-                .id("tm-close-shade")
-                .occlude()
                 .absolute()
-                .inset_0()
-                .flex()
-                .items_center()
-                .justify_center()
-                .bg(theme::scrim())
+                .top_0()
+                .left_0()
+                .size_0()
                 .child(
-                    artoo_plugin_sdk::kit::components::floating_card()
-                        .id("tm-close")
-                        .occlude()
-                        .w(px(420.))
-                        .p(px(16.))
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.))
-                        .child(
-                            div()
-                                .text_size(px(15.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme::text())
-                                .child(title),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .text_size(px(13.))
-                                .text_color(theme::muted())
-                                .children(words),
-                        )
-                        .child(
-                            div()
-                                .pt(px(6.))
-                                .flex()
-                                .justify_end()
-                                .gap(px(8.))
-                                .child(
-                                    controls::outline_button("Cancel")
-                                        .id("tm-close-cancel")
-                                        .on_click(move |_, _, cx| {
-                                            cancel
-                                                .update(cx, |p, cx| {
-                                                    p.closing = None;
-                                                    p.closing_tab = None;
-                                                    cx.notify()
-                                                })
-                                                .ok();
-                                        }),
-                                )
-                                .child(
-                                    controls::danger_button(&button)
-                                        .id("tm-close-stop")
-                                        .on_click(move |_, _, cx| {
-                                            stop.update(cx, |p, cx| p.stop_and_close(cx)).ok();
-                                        }),
-                                ),
-                        ),
+                    gpui::deferred(
+                        gpui::anchored()
+                            .position_mode(gpui::AnchoredPositionMode::Window)
+                            .position(gpui::point(px(0.), px(0.)))
+                            .child(shade),
+                    )
+                    .with_priority(3),
                 )
                 .into_any_element(),
         )
@@ -1397,12 +1416,12 @@ impl Render for Page {
             pane = pane.child(form);
         }
         if let Some(id) = self.closing
-            && let Some(card) = self.render_close(id, None, cx)
+            && let Some(card) = self.render_close(id, None, window, cx)
         {
             pane = pane.child(card);
         } else if let Some(tab) = self.closing_tab
             && let Some(page) = self.store.read(cx).page_of(tab)
-            && let Some(card) = self.render_close(page, Some(tab), cx)
+            && let Some(card) = self.render_close(page, Some(tab), window, cx)
         {
             pane = pane.child(card);
         }
