@@ -288,12 +288,17 @@ fn install(cx: &mut App) {
             (Box::new(RunRestored), on(marks::run_restored)),
             (
                 Box::new(ShowEnded),
+                // An action runs inside the tab's update, and opening the terminal reads the frame: once it is over.
                 Rc::new(move |_, cx| {
-                    told_page.update(cx, |p, cx| {
-                        if let Some(id) = p.store.read(cx).told {
-                            p.open_terminal(id, cx);
-                        }
-                    })
+                    let page = told_page.downgrade();
+                    cx.defer(move |cx| {
+                        page.update(cx, |p, cx| {
+                            if let Some(id) = p.store.read(cx).told {
+                                p.open_terminal(id, cx);
+                            }
+                        })
+                        .ok();
+                    });
                 }),
             ),
             (

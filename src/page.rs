@@ -1102,10 +1102,14 @@ impl Page {
             return true;
         }
         self.closing = Some(page);
-        let route = store::route(page);
-        if self.frame.route(cx).as_ref() != Some(&route) {
-            self.frame.open(route, cx);
-        }
+        // ⌘W asks from inside the tab's update: the page it asks about comes on screen once that is over, as the
+        // Workspace is never read inside it (issue #3: reading the frame here stopped Artoo).
+        let (frame, route) = (self.frame.clone(), store::route(page));
+        cx.defer(move |cx| {
+            if frame.route(cx).as_ref() != Some(&route) {
+                frame.open(route, cx);
+            }
+        });
         cx.notify();
         false
     }
