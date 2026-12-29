@@ -363,6 +363,22 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, cx: &mut App) -> Option<B
             .key("⌘F"),
     )
     .fold_order(1);
+    // Beside Find, so it is seen (the owner, 2026-12-29).
+    let comment = BarAction::new(
+        "tm-comment-bar",
+        icon_button("tm-comment-bar", "message")
+            .tip_two("Comment for Claude", "⌥⌘C")
+            .on_click({
+                let page = page.clone();
+                move |_, _, cx| page.update(cx, crate::comment::open)
+            }),
+    )
+    .folds(
+        MenuItem::new("Comment for Claude…", on(crate::comment::open))
+            .icon("message")
+            .key("⌥⌘C"),
+    )
+    .fold_order(2);
     let rename_page = page.clone();
     // The Design's 199: Rename…, Clear, Restart, Save last command…, Close — New terminal is the bar's +.
     let more = vec![
@@ -395,7 +411,7 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>, cx: &mut App) -> Option<B
     ];
     Some(BarParts {
         view: route.and_then(|r| tabs(page, r, cx)),
-        actions: vec![find],
+        actions: vec![comment, find],
         more,
         ..Default::default()
     })

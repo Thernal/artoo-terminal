@@ -56,8 +56,9 @@ They are kept on this Mac, never in the repository.
 
 ### Comment for Claude
 
-`⌥⌘C` sends the lines selected, or the last command's output, with your words to your agent's chat. The agent gets the
-lines, the command and the folder (`tests · 3 lines`).
+Select lines and press **Comment** beside them, or take it from the bar, the right click or `⌥⌘C`: with nothing selected
+it is on the last command's output. Your words go to your agent's chat with the lines, the command and the folder
+(`tests · 3 lines`).
 
 ### Nothing lost
 

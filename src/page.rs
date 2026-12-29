@@ -366,6 +366,11 @@ impl Page {
         }
     }
 
+    /// The pointer is selecting: its button is still down.
+    pub fn selecting(&self) -> bool {
+        self.dragging
+    }
+
     /// The text selected on the screen, for Copy.
     pub fn selected(&self, cx: &App) -> Option<String> {
         let engine = self.engine(cx)?;
@@ -624,7 +629,7 @@ impl Page {
         }
     }
 
-    /// The right click's menu: a mark's when it is on a command's line, then Copy, Paste, Select all, Find…, Clear
+    /// The right click's menu: Comment for Claude, a mark's when it is on a command's line, then Copy, Paste, Select all, Find…, Clear
     /// (round 33, C1).
     fn context_menu(
         &mut self,
@@ -638,8 +643,17 @@ impl Page {
         };
         let mut groups: Vec<Vec<MenuItem>> = Vec::new();
         let mark = crate::marks::of_line(&engine, pt.line);
+        let picked = self.selected(cx).is_some();
+        // The lines selected come first, in place of the mark's own comment.
+        if picked || mark.is_none() {
+            groups.push(vec![crate::comment::menu_item(self, &engine, cx)]);
+        }
         if let Some(id) = mark {
-            groups.extend(crate::marks::menu_items(self, id, cx));
+            let mut of_mark = crate::marks::menu_items(self, id, cx);
+            if picked {
+                of_mark[0].remove(0);
+            }
+            groups.extend(of_mark);
         }
         let page = cx.weak_entity();
         let on = |f: fn(&mut Page, &mut Context<Page>)| {
@@ -650,7 +664,7 @@ impl Page {
         };
         let mut copy = MenuItem::new("Copy", on(Page::copy)).icon("copy");
         copy.key = "⌘C";
-        if self.selected(cx).is_none() {
+        if !picked {
             copy = MenuItem::off("Copy");
             copy.key = "⌘C";
         }
@@ -1371,7 +1385,11 @@ impl Render for Page {
         let gutter = look.gutter;
         let hooks = self.hooks(cx);
         let screen = Screen::new(engine.clone(), look, metrics, hooks);
-        let over = crate::marks::render_over(self, &engine, metrics, gutter, restored.as_ref(), cx);
+        let mut over =
+            crate::marks::render_over(self, &engine, metrics, gutter, restored.as_ref(), cx);
+        over.extend(crate::comment::render_button(
+            self, &engine, metrics, gutter, cx,
+        ));
         let body = input_box(
             div()
                 .id("tm-screen")

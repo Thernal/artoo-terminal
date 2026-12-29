@@ -1,18 +1,21 @@
 //! A comment for Claude on a terminal's lines (Design round 34, W1, W2): lines selected, or a command's output, with
-//! ⌥⌘C or the menus; a card under them with the place (`tests · 3 lines`), the session ▾, the composer
+//! Comment beside them, ⌥⌘C, the bar's button or the menus; a card under them with the place (`tests · 3 lines`), the session ▾, the composer
 //! (`Message Claude…`), Send. Sent at once with the lines' text, the command and its folder; nothing is left on the
 //! terminal, a toast says `Sent to Claude`, Show. In the chat it reads by its place, as a comment on code does.
 
+use crate::engine::Engine;
+use crate::grid::Metrics;
 use crate::page::{Page, home_relative};
 use crate::store;
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line, Point};
-use artoo_plugin_sdk::agents::places::{self, Kind};
+use artoo_plugin_sdk::agents::places;
 use artoo_plugin_sdk::agents::tab::Agents;
 use artoo_plugin_sdk::core::markdown::Helper;
 use artoo_plugin_sdk::gpui::{
     self, AnyElement, App, Context, FontWeight, KeyDownEvent, MouseButton, Window, div, prelude::*,
 };
+use artoo_plugin_sdk::kit::components::{self, Kind, Size};
 use artoo_plugin_sdk::kit::hover::Hover;
 use artoo_plugin_sdk::kit::input::{self, Area, Edit};
 use artoo_plugin_sdk::kit::{icons, px, theme};
@@ -49,7 +52,7 @@ pub struct Card {
 /// The kind of place, declared as the plugin installs: how it reads (`tests · 3 lines`), what the agent gets (the
 /// lines, the command, the folder), the page a click on it opens (the terminal).
 pub fn add_place(cx: &mut App) {
-    let kind = Kind {
+    let kind = places::Kind {
         kind: KIND,
         reads: Rc::new(|data: &str, _: &App| {
             let v: Value = serde_json::from_str(data).unwrap_or_default();
@@ -101,28 +104,123 @@ pub fn open(page: &mut Page, cx: &mut Context<Page>) {
     let Some(engine) = page.engine(cx) else {
         return;
     };
-    let picked = {
-        let term = engine.term.lock();
-        term.selection
-            .as_ref()
-            .and_then(|s| s.to_range(&term))
-            .map(|r| (r.start.line, r.end.line))
-    };
-    match picked {
-        Some((from, to)) => open_on(page, from, to, cx),
+    if let Some((from, to)) = picked(&engine) {
+        return open_on(page, from.line, to.line, cx);
+    }
+    match last_output(page, &engine, cx) {
+        Some(id) => open_on_mark(page, id, cx),
         None => {
-            let last = page.terminal(cx).and_then(|t| {
-                t.marks()
-                    .into_iter()
-                    .rev()
-                    .find(|m| m.ended.is_some())
-                    .map(|m| m.id)
-            });
-            if let Some(id) = last {
-                open_on_mark(page, id, cx);
-            }
+            let mut toast = Toast::new("Nothing to comment on yet");
+            toast.about = Some("Select lines, or run a command".into());
+            page.frame.toast(toast, cx);
         }
     }
+}
+
+/// The selection's first and last cell.
+fn picked(engine: &Engine) -> Option<(Point, Point)> {
+    let term = engine.term.lock();
+    let range = term.selection.as_ref()?.to_range(&term)?;
+    Some((range.start, range.end))
+}
+
+/// The last command that ended and wrote something.
+fn last_output(page: &Page, engine: &Engine, cx: &App) -> Option<u32> {
+    (page.terminal(cx)?.marks().into_iter().rev())
+        .filter(|m| m.ended.is_some())
+        .find(|m| crate::marks::output_of(engine, m.id).is_some_and(|(_, from, to)| to >= from))
+        .map(|m| m.id)
+}
+
+/// The menus' row, for the lines selected or the last command's output; off with neither.
+pub fn menu_item(page: &Page, engine: &Engine, cx: &mut Context<Page>) -> MenuItem {
+    let words = "Comment for Claude…";
+    if picked(engine).is_none() && last_output(page, engine, cx).is_none() {
+        return MenuItem::off(words).key("⌥⌘C");
+    }
+    let weak = cx.weak_entity();
+    MenuItem::new(words, move |_, cx| {
+        weak.update(cx, open).ok();
+    })
+    .icon("message")
+    .key("⌥⌘C")
+}
+
+/// Comment beside the lines selected, once the pointer let them go (the owner, 2026-12-29: ⌥⌘C and a mark's menu alone
+/// were not found): under the selection's end, over it where the screen has no line left.
+pub fn render_button(
+    page: &Page,
+    engine: &Engine,
+    m: Metrics,
+    gutter: f32,
+    cx: &mut Context<Page>,
+) -> Option<AnyElement> {
+    if page.comment.is_some() || page.selecting() {
+        return None;
+    }
+    let (start, end) = picked(engine)?;
+    let (offset, rows, cols) = {
+        let term = engine.term.lock();
+        let grid = term.grid();
+        (
+            grid.display_offset() as i32,
+            grid.screen_lines() as i32,
+            grid.columns(),
+        )
+    };
+    let (row, column) = button_at(
+        (start.line.0 + offset, end.line.0 + offset),
+        end.column.0,
+        (rows, cols),
+        (BUTTON / m.cell_w).ceil() as usize,
+    )?;
+    let weak = cx.weak_entity();
+    Some(
+        div()
+            .absolute()
+            .left(gpui::px(gutter + column as f32 * m.cell_w))
+            .top(gpui::px(row as f32 * m.cell_h + 2.))
+            .occlude()
+            .cursor_default()
+            // The screen under it would let the selection go.
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(
+                components::button_with(
+                    "tm-comment-here",
+                    Kind::Agent,
+                    Size::Row,
+                    Some("message"),
+                    "Comment",
+                )
+                .tip_two("Comment for Claude", "⌥⌘C")
+                .on_click(move |_, _, cx| {
+                    weak.update(cx, open).ok();
+                }),
+            )
+            .into_any_element(),
+    )
+}
+
+/// How wide Comment is, near enough to keep it on the screen.
+const BUTTON: f32 = 100.;
+
+/// Where Comment stands for a selection on the screen's rows `from` to `to` that ends at `column`: the row under it, else
+/// the row over it, else the last; `wide` columns kept to its right. `None` with the selection scrolled away.
+fn button_at(
+    (from, to): (i32, i32),
+    column: usize,
+    (rows, cols): (i32, usize),
+    wide: usize,
+) -> Option<(i32, usize)> {
+    if to < 0 || from >= rows {
+        return None;
+    }
+    let row = match (to + 1 < rows, from > 0) {
+        (true, _) => to + 1,
+        (false, true) => from - 1,
+        (false, false) => rows - 1,
+    };
+    Some((row, (column + 1).min(cols.saturating_sub(wide))))
 }
 
 /// The card on mark `id`'s output.
@@ -567,6 +665,19 @@ pub fn render(page: &Page, _: &mut Window, cx: &mut Context<Page>) -> Option<Any
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comment_stands_by_the_selection_and_never_off_the_screen() {
+        let at = |rows, column| button_at(rows, column, (24, 80), 12);
+        assert_eq!(at((3, 5), 10), Some((6, 11)));
+        assert_eq!(at((3, 5), 79), Some((6, 68)));
+        // Ends on the last row: over it; the whole screen: on its last.
+        assert_eq!(at((20, 23), 4), Some((19, 5)));
+        assert_eq!(at((-40, 23), 4), Some((23, 5)));
+        // Scrolled away.
+        assert_eq!(at((-9, -2), 4), None);
+        assert_eq!(at((24, 30), 4), None);
+    }
 
     #[test]
     fn lines_are_counted_in_words() {
