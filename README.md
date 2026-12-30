@@ -86,7 +86,7 @@ it is on the last command's output. Your words go to your agent's chat with the 
 ## Install
 
 In Artoo: Settings → Plugins → Discover → Terminal → Install. Terminal appears in the menu after Merge requests (and
-Tasks). It needs Artoo 2.2.0 or later (plugin SDK 4), on macOS; Windows and Linux follow when Artoo's plugins run
+Tasks). It needs Artoo 2.4.0 or later, on macOS; Windows and Linux follow when Artoo's plugins run
 there.
 
 Nothing to set up: a terminal opens your own shell, as Terminal.app does.
