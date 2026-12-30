@@ -453,7 +453,7 @@ fn install(cx: &mut App) {
                     };
                     Some(ItemRow {
                         icon: icons::icon("terminal")
-                            .size(px(24.))
+                            .size(px(20.))
                             .text_color(theme::muted())
                             .into_any_element(),
                         label: name,
