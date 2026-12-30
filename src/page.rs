@@ -62,14 +62,8 @@ pub struct Page {
     pub find: Option<crate::find::Find>,
     /// Closing asks first: the terminal still runs something (round 33, N2).
     pub closing: Option<u32>,
-    /// The terminal asked about before it closes alone, its page kept (The Design's 177: Close server?).
-    pub closing_tab: Option<u32>,
     pub comment: Option<crate::comment::Card>,
     pub save: Option<crate::save::Form>,
-    /// A tab's name in its field, typed into (The Design's 201).
-    pub naming: Option<crate::bar::Naming>,
-    /// The side panel's list of terminals (⌘J).
-    pub list: crate::list::List,
     /// The space's own page went back to a terminal once (`go_back`).
     went_back: bool,
     _subs: Vec<Subscription>,
@@ -110,11 +104,8 @@ impl Page {
             link: None,
             find: None,
             closing: None,
-            closing_tab: None,
             comment: None,
             save: None,
-            naming: None,
-            list: crate::list::List::default(),
             went_back: true,
             _subs: subs,
         }
@@ -156,17 +147,14 @@ impl Page {
     /// What is on screen now, as the tab says (`Pages::show`): a terminal's page, or the space's own — which goes back
     /// to the terminal you were in, the menu the list (round 34, P1a).
     pub fn show(&mut self, route: Option<&Route>, fresh: bool, cx: &mut Context<Self>) {
-        let page = route.and_then(store::id_of);
-        let root = self.root.clone();
-        let front = page.and_then(|page| {
-            self.store.update(cx, |s, cx| {
-                s.ensure_page(&root, page, cx);
-                s.front_of(page)
-            })
-        });
-        match front {
+        match route.and_then(store::id_of) {
             Some(id) => {
-                self.store.update(cx, |s, cx| s.seen(id, cx));
+                let root = self.root.clone();
+                let apart = self.store.update(cx, |s, cx| {
+                    s.ensure(&root, id, cx);
+                    s.seen(id, cx);
+                    s.take_apart(id)
+                });
                 if self.shown != Some(id) {
                     self.link = None;
                     self.find = None;
@@ -176,6 +164,15 @@ impl Page {
                 self.last = Some(id);
                 if fresh || !self.focused {
                     self.take_keys(cx);
+                }
+                if !apart.is_empty() {
+                    // Once the tab's update is over: each beside it in Open, this one on screen again.
+                    let frame = self.frame.clone();
+                    cx.defer(move |cx| {
+                        for other in apart.into_iter().chain([id]) {
+                            frame.open(store::route(other), cx);
+                        }
+                    });
                 }
             }
             None => {
@@ -209,8 +206,7 @@ impl Page {
         .or_else(|| s.of(&self.root).last().map(|t| t.id))
         .or_else(|| s.kept_of(&self.root).last().map(|k| k.id));
         if let Some(id) = back {
-            let route = self.store.update(cx, |s, _| s.bring(id));
-            self.frame.open(route, cx);
+            self.frame.open(store::route(id), cx);
         }
     }
 
@@ -266,40 +262,20 @@ impl Page {
         }
         let root = self.root.clone();
         let folder = folder.unwrap_or_else(|| root.clone());
-        // A tab of the page on screen, its last (Design round 82, A4b); from anywhere else a page of its own.
-        let page = self.frame.route(cx).as_ref().and_then(store::id_of);
+        // A page of its own (the owner, 2026-12-31): Open groups pages, a terminal has no tabs.
         let id = self
             .store
-            .update(cx, |s, cx| s.open(root, folder, runs, name, page, cx));
-        let route = store::route(self.store.read(cx).page_of(id).unwrap_or(id));
-        self.frame.open(route, cx);
-        self.show_tab(id, cx);
+            .update(cx, |s, cx| s.open(root, folder, runs, name, cx));
+        self.open_terminal(id, cx);
     }
 
-    /// Tab `id` of the page on screen brought to the front (Design round 82, A1).
-    pub fn show_tab(&mut self, id: u32, cx: &mut Context<Self>) {
-        self.store.update(cx, |s, cx| {
-            s.bring(id);
-            s.seen(id, cx);
-        });
-        if self.shown != Some(id) {
-            self.link = None;
-            self.find = None;
-            self.comment = None;
-        }
-        self.shown = Some(id);
-        self.last = Some(id);
-        self.take_keys(cx);
-        cx.notify();
-    }
-
-    /// Terminal `id` opened from elsewhere (the list, a notice, an agent): its page, with it in front.
+    /// Terminal `id` on screen with the keys, its page opened.
     pub fn open_terminal(&mut self, id: u32, cx: &mut Context<Self>) {
-        let route = self.store.update(cx, |s, _| s.bring(id));
+        let route = store::route(id);
         let here = self.frame.route(cx).as_ref() == Some(&route);
         self.frame.open(route, cx);
         if here {
-            self.show_tab(id, cx);
+            self.take_keys(cx);
         }
     }
 
@@ -948,79 +924,21 @@ impl Page {
     }
 
     /// The card that asks before a running program is stopped (round 33, N2).
-    fn render_close(
-        &self,
-        page: u32,
-        only: Option<u32>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let s = self.store.read(cx);
-        let tabs: Vec<&store::Terminal> = (s.tabs(page))
-            .filter(|t| only.is_none_or(|o| t.id == o))
-            .collect();
-        let first = tabs.first()?;
-        let busy: Vec<(String, String)> = (tabs.iter())
-            .filter_map(|t| t.busy().map(|b| (t.name.clone(), b)))
-            .collect();
-        let code = |text: String| {
+    fn render_close(&self, id: u32, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = self.store.read(cx).get(id)?;
+        let what = t.busy().unwrap_or_else(|| t.name.clone());
+        let title = format!("Close {}?", t.name);
+        // Plain words, each its own piece of the row so the sentence wraps around the command's code as text does.
+        let words = std::iter::once(
             div()
                 .font_family(theme::code_font())
                 .text_size(px(12.))
                 .text_color(theme::text())
-                .child(text)
-        };
-        // Plain words, each its own piece of the row so the sentence wraps around a command's code as text does.
-        let plain = |text: String| sentence(&text);
-        // One terminal: what runs in it; a page of more: how many close, and which still runs something (Design
-        // round 82, A4c).
-        let (title, words, button): (String, Vec<gpui::Div>, String) = if tabs.len() == 1 {
-            let what = busy
-                .first()
-                .map(|(_, b)| b.clone())
-                .unwrap_or_else(|| first.name.clone());
-            (
-                format!("Close {}?", first.name),
-                std::iter::once(code(what))
-                    .chain(plain(
-                        " is still running. Closing the terminal stops it.".into(),
-                    ))
-                    .collect(),
-                "Stop and close".into(),
-            )
-        } else {
-            let name = s.page_name(page).unwrap_or_else(|| first.name.clone());
-            let n = tabs.len();
-            // None running: how many close; one: which and what it runs, in the sentence (The Design's 203); more: a
-            // line each.
-            let mut words = plain(match busy.as_slice() {
-                [] => format!("Its {n} terminals close with it."),
-                [(who, _)] => format!("Its {n} terminals close with it: {who} is still running "),
-                _ => format!("Its {n} terminals close with it, and closing stops what still runs:"),
-            });
-            if let [(_, what)] = busy.as_slice() {
-                words.push(code(what.clone()));
-                words.extend(plain(", and closing stops it.".into()));
-            }
-            // A line each: the terminal, what runs in it.
-            for (who, what) in busy.iter().filter(|_| busy.len() > 1) {
-                words.push(
-                    div()
-                        .w_full()
-                        .pt(px(4.))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.))
-                        .child(div().text_color(theme::text()).child(who.clone()))
-                        .child(code(what.clone())),
-                );
-            }
-            (
-                format!("Close {name}?"),
-                words,
-                format!("Close {n} terminals"),
-            )
-        };
+                .child(what),
+        )
+        .chain(sentence(
+            " is still running. Closing the terminal stops it.",
+        ));
         let (cancel, stop) = (cx.weak_entity(), cx.weak_entity());
         // Linear's alert: in the middle of the window, the whole app dimmed behind it, as The Design's 203 (the owner,
         // 2026-12-22: not the terminal alone). Drawn over everything from the window's corner, its size.
@@ -1071,14 +989,13 @@ impl Page {
                                         cancel
                                             .update(cx, |p, cx| {
                                                 p.closing = None;
-                                                p.closing_tab = None;
                                                 cx.notify()
                                             })
                                             .ok();
                                     }),
                             )
                             .child(
-                                controls::danger_button(&button)
+                                controls::danger_button("Stop and close")
                                     .id("tm-close-stop")
                                     .on_click(move |_, _, cx| {
                                         stop.update(cx, |p, cx| p.stop_and_close(cx)).ok();
@@ -1105,20 +1022,18 @@ impl Page {
         )
     }
 
-    /// Asked before page `page` closes (`Parts::closing`): one terminal at its prompt closes now; a page of more, or
-    /// one that runs something, asks first, on its page (Design round 82, A3 and A4c).
-    pub fn may_close(&mut self, page: u32, cx: &mut Context<Self>) -> bool {
-        let s = self.store.read(cx);
-        let ids: Vec<u32> = s.tabs(page).map(|t| t.id).collect();
-        let busy = s.tabs(page).any(|t| t.busy().is_some());
-        if !busy && ids.len() <= 1 {
-            self.drop_page(&ids, cx);
+    /// Asked before terminal `id`'s page closes (`Parts::closing`): one at its prompt closes now, one that runs
+    /// something asks first, on its page (Design round 82, A3).
+    pub fn may_close(&mut self, id: u32, cx: &mut Context<Self>) -> bool {
+        let busy = (self.store.read(cx).get(id)).is_some_and(|t| t.busy().is_some());
+        if !busy {
+            self.drop_terminal(id, cx);
             return true;
         }
-        self.closing = Some(page);
+        self.closing = Some(id);
         // ⌘W asks from inside the tab's update: the page it asks about comes on screen once that is over, as the
         // Workspace is never read inside it (issue #3: reading the frame here stopped Artoo).
-        let (frame, route) = (self.frame.clone(), store::route(page));
+        let (frame, route) = (self.frame.clone(), store::route(id));
         cx.defer(move |cx| {
             if frame.route(cx).as_ref() != Some(&route) {
                 frame.open(route, cx);
@@ -1128,65 +1043,38 @@ impl Page {
         false
     }
 
-    /// The terminals `ids` of a page closed: their shells stopped, nothing of them kept.
-    fn drop_page(&mut self, ids: &[u32], cx: &mut Context<Self>) {
+    /// Terminal `id` closed: its shell stopped, nothing of it kept.
+    fn drop_terminal(&mut self, id: u32, cx: &mut Context<Self>) {
         self.store.update(cx, |s, cx| {
-            for id in ids {
-                s.drop_terminal(*id);
-            }
+            s.drop_terminal(id);
             cx.emit(Changed::List);
         });
-        if self.shown.is_some_and(|id| ids.contains(&id)) {
-            self.shown = None;
-        }
-        if self.last.is_some_and(|id| ids.contains(&id)) {
-            self.last = None;
+        self.shown.take_if(|shown| *shown == id);
+        self.last.take_if(|last| *last == id);
+    }
+
+    /// The terminal on screen closed (⋯'s Close), as ⌘W does.
+    pub fn close_shown(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.shown
+            && self.may_close(id, cx)
+        {
+            self.frame.close_item(store::route(id), cx);
         }
     }
 
-    /// The terminal on screen closed alone (⋯'s Close): its page stays while it has others; one that runs something
-    /// asks first (The Design's 177).
-    pub fn may_close_tab(&mut self, id: u32, cx: &mut Context<Self>) {
-        let s = self.store.read(cx);
-        let Some(page) = s.page_of(id) else {
-            return;
-        };
-        let others = s.tabs(page).filter(|t| t.id != id).count();
-        let busy = s.get(id).is_some_and(|t| t.busy().is_some());
-        if others == 0 {
-            if self.may_close(page, cx) {
-                self.frame.close_item(store::route(page), cx);
-            }
-            return;
-        }
-        if busy {
-            self.closing_tab = Some(id);
-        } else {
-            self.drop_page(&[id], cx);
-        }
-        cx.notify();
-    }
-
-    /// Stop and close: the programs and their shells stopped, the page closed — or the one terminal asked about.
+    /// Stop and close: the program and its shell stopped, the page closed.
     pub fn stop_and_close(&mut self, cx: &mut Context<Self>) {
-        if let Some(id) = self.closing_tab.take() {
-            self.drop_page(&[id], cx);
-            cx.notify();
-            return;
-        }
-        let Some(page) = self.closing.take() else {
+        let Some(id) = self.closing.take() else {
             return;
         };
-        let ids: Vec<u32> = self.store.read(cx).tabs(page).map(|t| t.id).collect();
-        self.drop_page(&ids, cx);
-        self.frame.close_item(store::route(page), cx);
+        self.drop_terminal(id, cx);
+        self.frame.close_item(store::route(id), cx);
         cx.notify();
     }
 
     /// Esc on the close card, or anywhere a card of the page is up: the card goes. Whether one did.
     pub fn escape(&mut self, cx: &mut Context<Self>) -> bool {
         let had = self.closing.take().is_some()
-            || self.closing_tab.take().is_some()
             || self.comment.take().is_some()
             || self.save.take().is_some();
         if had {
@@ -1321,22 +1209,7 @@ impl Render for Page {
             .flex_col()
             .min_h_0()
             .min_w_0()
-            .overflow_hidden()
-            // Its right edge, which the bar's tabs run up to (The Design's 184): drawn again once it moves.
-            .child(
-                artoo_plugin_sdk::gpui::canvas(
-                    |bounds, window, _| {
-                        if crate::bar::PAGE_RIGHT.replace(Some(bounds.right()))
-                            != Some(bounds.right())
-                        {
-                            window.refresh();
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .size_full(),
-            );
+            .overflow_hidden();
         let Some(id) = self.shown else {
             return root.child(self.render_empty());
         };
@@ -1438,12 +1311,7 @@ impl Render for Page {
             pane = pane.child(form);
         }
         if let Some(id) = self.closing
-            && let Some(card) = self.render_close(id, None, window, cx)
-        {
-            pane = pane.child(card);
-        } else if let Some(tab) = self.closing_tab
-            && let Some(page) = self.store.read(cx).page_of(tab)
-            && let Some(card) = self.render_close(page, Some(tab), window, cx)
+            && let Some(card) = self.render_close(id, window, cx)
         {
             pane = pane.child(card);
         }

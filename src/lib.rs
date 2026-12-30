@@ -18,7 +18,6 @@ mod glyphs;
 mod grid;
 mod keys;
 mod links;
-mod list;
 mod marks;
 mod notify;
 mod page;
@@ -370,31 +369,13 @@ fn install(cx: &mut App) {
                 notify,
                 cx,
             ),
-            input(
-                bar::NAME_INPUT,
-                |p| p.naming.is_some(),
-                Page::name_key,
-                notify,
-                cx,
-            ),
-            input(
-                list::INPUT,
-                |p| p.list.keys,
-                Page::list_key,
-                |p, cx| {
-                    p.list.keys = false;
-                    cx.notify()
-                },
-                cx,
-            ),
             settings_input,
         ];
         let closing_page = view.clone();
         let mark_store = store.clone();
-        let (path_view, row_store, side_view, shows, bar_view, here_view) = (
+        let (path_view, row_store, shows, bar_view, here_view) = (
             view.clone(),
             store.clone(),
-            view.clone(),
             view.clone(),
             view.clone(),
             view.clone(),
@@ -424,33 +405,20 @@ fn install(cx: &mut App) {
                 path: Rc::new(move |route, _, cx| bar::path(&path_view, route, cx)),
                 screen: |_| Screen::Own,
                 row: Rc::new(move |item: &Route, _: &Route, cx: &App| {
-                    // A page's row: its name, what its one terminal runs or the names of its tabs (Design round 82,
-                    // A4).
-                    let page = store::id_of(item)?;
+                    let id = store::id_of(item)?;
                     let s = row_store.read(cx);
-                    let tabs: Vec<&store::Terminal> = s.tabs(page).collect();
-                    let name = s.page_name(page)?;
-                    let (tip, news) = match tabs.as_slice() {
-                        [] => (String::new(), false),
-                        [t] => {
-                            let tip = match t.running() {
-                                Some(m) => format!(
-                                    "{} · since {}",
-                                    t.what(),
-                                    m.started.map(page::clock).unwrap_or_default()
-                                ),
-                                None => t.what(),
-                            };
-                            (tip, t.news)
-                        }
-                        more => (
-                            more.iter()
-                                .map(|t| t.name.as_str())
-                                .collect::<Vec<_>>()
-                                .join(" · "),
-                            more.iter().any(|t| t.news),
+                    let name = s.name(id)?;
+                    let t = s.get(id);
+                    let tip = t.map_or_else(String::new, |t| match t.running() {
+                        Some(m) => format!(
+                            "{} · since {}",
+                            t.what(),
+                            m.started.map(page::clock).unwrap_or_default()
                         ),
-                    };
+                        None => t.what(),
+                    });
+                    // One word a row: what it asks or how it ended (`row_mark`) stands before new output.
+                    let news = t.is_some_and(|t| t.news && t.call.is_none() && t.away.is_none());
                     Some(ItemRow {
                         icon: icons::icon("terminal")
                             .size(px(20.))
@@ -471,12 +439,7 @@ fn install(cx: &mut App) {
                 },
                 link: Rc::new(|_, _, _, _| Err("A terminal has no link".into())),
                 view: view.clone().into(),
-                side: Some(Rc::new(
-                    move |route: Option<&Route>, width: f32, cx: &mut App| {
-                        route?;
-                        list::side(&side_view, width, cx)
-                    },
-                )),
+                side: None,
                 show: Rc::new(move |route: Option<&Route>, fresh: bool, cx: &mut App| {
                     shows.update(cx, |p, cx| p.show(route, fresh, cx))
                 }),
@@ -494,8 +457,8 @@ fn install(cx: &mut App) {
                         None => vec!["terminal.new"],
                     }
                 })),
-                bar: Some(Rc::new(move |route: Option<&Route>, cx: &mut App| {
-                    bar::bar(&bar_view, route, cx)
+                bar: Some(Rc::new(move |route: Option<&Route>, _: &mut App| {
+                    bar::bar(&bar_view, route)
                 })),
             }),
             ..Default::default()
@@ -506,12 +469,9 @@ fn install(cx: &mut App) {
 /// A terminal's row in the menu beyond its name (round 34, G1, X3): the orange dot of a program asking for you, the
 /// glyph of a long command that ended while it was not on screen.
 fn row_mark(store: &Entity<store::Store>, route: &Route, cx: &App) -> Option<RowMark> {
-    let page = store::id_of(route)?;
-    let s = store.read(cx);
-    // A page's row tells of its tabs': the first that asks for you, the first that ended while away.
-    let call = s.tabs(page).find_map(|t| t.call.as_ref().map(|c| (t, c)));
-    let call = call.map(|(t, (words, at))| bar::asks(t, words, *at));
-    let end = s.tabs(page).find_map(|t| t.away.as_ref()).map(|e| {
+    let t = store.read(cx).get(store::id_of(route)?)?;
+    let call = (t.call.as_ref()).map(|(words, at)| bar::asks(t, words, *at));
+    let end = t.away.as_ref().map(|e| {
         let (title, line) = notify::words(e);
         if e.failed() {
             ("circle-x", theme::removed(), title, line)
@@ -519,18 +479,18 @@ fn row_mark(store: &Entity<store::Store>, route: &Route, cx: &App) -> Option<Row
             ("circle-check", theme::added(), title, line)
         }
     });
-    // A page of several terminals says how many at its row's end (Design round 82, A4b).
-    let count = Some(s.tabs(page).count()).filter(|n| *n > 1);
-    (call.is_some() || end.is_some() || count.is_some()).then_some(RowMark { call, end, count })
+    (call.is_some() || end.is_some()).then_some(RowMark {
+        call,
+        end,
+        count: None,
+    })
 }
 
-/// `terminal:` the space; `terminal:new=<command>` a terminal running it; then, `&` after it, `find=<text>`, `list`,
-/// `save`, `comment`, `close` (the page), `closetab` (the terminal on screen), `tab=<command>` — each a moment of the design, once the shell has drawn its prompt.
-/// A command may name its terminal, `tests~<command>`, and hold several lines, `;` between them. More: `show=<n>` the
-/// page's nth tab in front, `edit=<name>` a command in Edit command, `naming=<typed>` the tab on screen in its name's
-/// field,
-/// `saved=<name>` the last command saved as `name`, `sent=<words>` a comment sent, under the last line before the
-/// prompt.
+/// `terminal:` the space; `terminal:new=<command>` a terminal running it; then, `&` after it, `find=<text>`, `save`,
+/// `comment`, `close`, `more=<command>` another terminal — each a moment of the design, once the shell has drawn its
+/// prompt. A command may name its terminal, `tests~<command>`, and hold several lines, `;` between them. More:
+/// `show=<n>` the project's nth terminal on screen, `edit=<name>` a command in Edit command, `saved=<name>` the last
+/// command saved as `name`, `sent=<words>` a comment sent, under the last line before the prompt.
 /// A snapshot's command, `+` its spaces and `;` between its lines, and the name before a `~` when it has one.
 fn named(cmd: &str) -> (Option<String>, Option<String>) {
     let (name, cmd) = match cmd.split_once('~') {
@@ -562,14 +522,14 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
                 .await;
             view.update(cx, |p, cx| {
                 for part in &parts {
-                    // Another tab in the page, running what it says (Design round 82, A1).
-                    if let Some(cmd) = part.strip_prefix("tab=") {
+                    // Another terminal, a page of its own.
+                    if let Some(cmd) = part.strip_prefix("more=") {
                         let (name, cmd) = named(cmd);
                         p.open_new(None, cmd, name, cx);
                     }
                 }
             });
-            // What needs the tabs open and their commands done: a while later.
+            // What needs the terminals open and their commands done: a while later.
             cx.background_executor()
                 .timer(std::time::Duration::from_millis(2500))
                 .await;
@@ -584,33 +544,20 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
                             }
                             p.refind(cx);
                         }
-                        ("list", _) => p.show_list(cx),
                         ("save", _) => save::open_from_mark(p, None, cx),
                         ("comment", _) => comment::open(p, cx),
-                        // The terminal on screen alone (177).
-                        ("closetab", _) => {
-                            if let Some(id) = p.shown {
-                                p.may_close_tab(id, cx);
-                            }
-                        }
                         ("close", _) => {
-                            if let Some(page) = p.shown.and_then(|id| p.store.read(cx).page_of(id))
-                            {
-                                p.may_close(page, cx);
+                            if let Some(id) = p.shown {
+                                p.may_close(id, cx);
                             }
                         }
                         ("show", n) => {
                             let n: usize = n.parse().unwrap_or(1);
-                            let page = p.shown.and_then(|id| p.store.read(cx).page_of(id));
-                            let id = page.and_then(|page| {
-                                p.store
-                                    .read(cx)
-                                    .tabs(page)
-                                    .nth(n.saturating_sub(1))
-                                    .map(|t| t.id)
-                            });
-                            if let Some(id) = id {
-                                p.show_tab(id, cx);
+                            let id = p.store.read(cx).of(&p.root).nth(n.saturating_sub(1));
+                            if let Some(id) = id.map(|t| t.id) {
+                                p.open_terminal(id, cx);
+                                // What follows in the same view is on it.
+                                p.shown = Some(id);
                             }
                         }
                         ("edit", name) => {
@@ -618,17 +565,6 @@ fn snapshot(frame: Rc<dyn artoo_plugin_sdk::shell::Frame>, view: Entity<Page>) -
                             let c = commands::of(&p.root).into_iter().find(|c| c.name == name);
                             if let Some(c) = c {
                                 save::open_edit(p, &c, cx);
-                            }
-                        }
-                        ("naming", typed) => {
-                            if let Some(id) = p.shown {
-                                p.start_naming(id, cx);
-                            }
-                            if let Some(n) = &mut p.naming
-                                && !typed.is_empty()
-                            {
-                                n.text = typed.replace('+', " ");
-                                n.area = artoo_plugin_sdk::kit::input::Area::new(n.text.clone());
                             }
                         }
                         ("saved", name) => {

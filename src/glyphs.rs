@@ -16,8 +16,6 @@ pub const CLIPBOARD: &str = named!("clipboard");
 pub const TEXT_SELECT: &str = named!("text-select");
 /// Clear (Design round 78, A6).
 pub const ERASER: &str = named!("eraser");
-/// A program that waits for you (#260).
-pub const CIRCLE_HELP: &str = named!("circle-help");
 /// A command's output kept.
 pub const BOOKMARK_PLUS: &str = named!("bookmark-plus");
 /// A Makefile's targets.

@@ -8,14 +8,14 @@ where each command starts and how it ended, which line of output is a file of th
 
 ## What it does
 
-### Pages and tabs
+### Every terminal is a page
 
-- A page is named by its branch in Open and the crumbs; its terminals are the bar's tabs.
-- `⌘T`, or `+` at the tabs' end, adds a terminal as the page's last tab. Something that stands apart (Code's Open in,
-  an agent's terminal) opens a page of its own.
-- A new terminal is named after your shell or what it runs: `zsh`, `zsh 2`, `gradlew`.
-- A dot on a tab says it **asks for you** (orange), **failed** (red) or has **new output** (blue).
-- `⌃⌘6` goes back to the terminal you were in; `▾` shows them all.
+- A terminal is a page of its own in Open, with its name in the row and the crumbs. Group them there as any pages.
+- `⌘T`, or `+` in the bar, opens one more; `⌘W` closes the one on screen and leaves the others. One that still runs
+  something asks first.
+- A new terminal is named after your shell or what it runs: `zsh`, `zsh 2`, `gradlew`. Rename… is in `⋯`.
+- Its row in Open says it **asks for you** (orange), **failed** (red) or has **new output** (blue).
+- `⌃⌘6` goes back to the terminal you were in.
 - The pane bar shows the folder, the branch, a port a program listens on (a click opens it in the browser), how the
   last command went and when, and the shell.
 
@@ -40,11 +40,6 @@ the browser.
 
 `⌘F` opens Code's find bar over the screen and its history: case, whole word, regular expression (`⌥C` `⌥W` `⌥R`),
 `↵` and `⇧↵` from hit to hit.
-
-### All of a project's terminals
-
-`⌘J` opens the side panel: every terminal in the order opened, with what runs and since when, a caption per worktree,
-a filter once there are eight. `↑` `↓` move, `↵` opens, esc goes back.
 
 ### Your commands
 
