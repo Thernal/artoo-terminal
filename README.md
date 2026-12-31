@@ -4,7 +4,7 @@ Terminals inside [Artoo](https://github.com/Thernal/artoo), in each project, as 
 Terminal in the menu. Your own login shell in your theme's colours, plus what a terminal beside your code can know:
 where each command starts and how it ended, which line of output is a file of the project, which program waits for you.
 
-![A terminal in Artoo: a failed test run, its command's red mark, the pane bar's exit 1](https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/terminal.png)
+![Terminals in Artoo, each a page in Open: a failed test run, its command's red mark, the pane bar's exit 1](https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/terminal.png)
 
 ## What it does
 
