@@ -1,10 +1,22 @@
 # Terminal
 
-Terminals inside [Artoo](https://github.com/Thernal/artoo), in each project, as many as you want, in pages under
-Terminal in the menu. Your own login shell in your theme's colours, plus what a terminal beside your code can know:
-where each command starts and how it ended, which line of output is a file of the project, which program waits for you.
+**Your own shell inside [Artoo](https://github.com/Thernal/artoo)**, in each project, as many as you want. It knows what
+a terminal beside your code can know: where each command starts and how it ended, which line of output is a file of the
+project, which program waits for you.
 
-![Terminals in Artoo, each a page in Open: a failed test run, its command's red mark, the pane bar's exit 1](https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/terminal.png)
+[![Latest release](https://img.shields.io/github/v/release/Thernal/artoo-terminal?label=latest&color=4c8bf5)](https://github.com/Thernal/artoo-terminal/releases/latest)
+[![Check](https://github.com/Thernal/artoo-terminal/actions/workflows/check.yml/badge.svg)](https://github.com/Thernal/artoo-terminal/actions/workflows/check.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2da44e)](LICENSE)
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/terminal-light.png">
+  <img src="https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/terminal-dark.png" alt="Terminals in Artoo, each a page in Open: a failed test run, its command's red mark, exit 1 in the bar">
+</picture>
+
+- **A mark at each command**, red when it failed; step through them, copy one's output, run it again
+- **Output that leads somewhere**: `⌘`-click `LoginViewModelTest.kt:58` and it opens in Code at that line
+- **A failed test to your agent**: select its lines, write what to do, and they go to the chat with the command
+- **Nothing lost**: a terminal comes back after a restart, with the command it stopped and Run again
 
 ## What it does
 
@@ -43,6 +55,11 @@ the browser.
 
 ### Your commands
 
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/commands-light.png">
+  <img src="https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/commands-dark.png" alt="New terminal: your shell, the commands you keep and the Makefile's">
+</picture>
+
 New terminal ▾ lists your shell, the commands you keep and the repository's own (Makefile, package.json, justfile).
 One opens a terminal named after it; with `⌥` it is typed into the terminal on screen instead.
 
@@ -50,6 +67,11 @@ Save as command… (from a mark, `⌘K` or `⋯`) keeps one; Settings → Termin
 They are kept on this Mac, never in the repository.
 
 ### Comment for Claude
+
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/comment-light.png">
+  <img src="https://raw.githubusercontent.com/Thernal/artoo-terminal/main/docs/comment-dark.png" alt="A failed test's lines selected, Comment beside them">
+</picture>
 
 Select lines and press **Comment** beside them, or take it from the bar, the right click or `⌥⌘C`: with nothing selected
 it is on the last command's output. Your words go to your agent's chat with the lines, the command and the folder
@@ -81,8 +103,8 @@ it is on the last command's output. Your words go to your agent's chat with the 
 ## Install
 
 In Artoo: Settings → Plugins → Discover → Terminal → Install. Terminal appears in the menu after Merge requests (and
-Tasks). It needs Artoo 2.4.0 or later, on macOS; Windows and Linux follow when Artoo's plugins run
-there.
+Tasks). It needs Artoo 2.4.0 or later, on macOS. There is a build for Linux, not tried
+there yet; Windows has none.
 
 Nothing to set up: a terminal opens your own shell, as Terminal.app does.
 
