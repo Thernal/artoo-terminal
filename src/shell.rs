@@ -45,6 +45,7 @@ pub enum Kind {
 /// shell, PowerShell 7 when it is installed, else the PowerShell Windows comes with.
 #[derive(Clone, Debug)]
 pub struct User {
+    #[cfg(unix)]
     pub name: String,
     pub home: PathBuf,
     pub shell: PathBuf,
@@ -61,7 +62,6 @@ impl User {
     pub fn current() -> User {
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
         User {
-            name: env("USERNAME").unwrap_or_default(),
             home: env("USERPROFILE").map_or_else(|| PathBuf::from("C:\\"), PathBuf::from),
             shell: (powershells().into_iter().next())
                 .or_else(|| env("ComSpec").map(PathBuf::from))

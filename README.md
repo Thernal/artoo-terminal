@@ -64,7 +64,7 @@ New terminal ▾ lists your shell, the commands you keep and the repository's ow
 One opens a terminal named after it; with `⌥` it is typed into the terminal on screen instead.
 
 Save as command… (from a mark, `⌘K` or `⋯`) keeps one; Settings → Terminal edits them; `⌘K` finds each by name.
-They are kept on this Mac, never in the repository.
+They are kept on this computer, never in the repository.
 
 ### Comment for Claude
 
@@ -100,13 +100,19 @@ it is on the last command's output. Your words go to your agent's chat with the 
 | `⌥⌘C` | Comment for Claude |
 | `⌘↵` | Run again after a restart |
 
+On Windows and Linux `Ctrl` is the shell's, so the terminal's own keys take `Ctrl+Shift`: `Ctrl+Shift+T` a new terminal,
+`Ctrl+Shift+F` find, `Ctrl+Shift+R` run again, `Ctrl+Shift+↑` `↓` the commands, `Ctrl+Alt+Shift+C` a comment,
+`Ctrl+Shift+C` and `V` copy and paste; `Ctrl`-click opens a link. On Windows `Ctrl+V` pastes as well, and `Ctrl+C` copies
+while something is selected.
+
 ## Install
 
 In Artoo: Settings → Plugins → Discover → Terminal → Install. Terminal appears in the menu after Merge requests (and
-Tasks). It needs Artoo 2.4.0 or later, on macOS. There is a build for Linux, not tried
-there yet; Windows has none.
+Tasks). It needs Artoo 2.4.0 or later, on macOS, Windows or Linux. It is used on macOS every
+day; the builds for Windows and Linux pass their tests there, and nobody has worked with them yet.
 
-Nothing to set up: a terminal opens your own shell, as Terminal.app does.
+Nothing to set up: a terminal opens your own shell, as Terminal.app does; on Windows PowerShell 7 when it is installed,
+else Windows PowerShell.
 
 ## When a program asks for you
 

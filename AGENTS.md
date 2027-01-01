@@ -24,11 +24,15 @@ wins).
   around here.
 - **The Workspace is never read inside the tab's update.** `Frame::places` panics while the tab is being updated (a
   part made, an action, `show`, `closing`, a snapshot): read it in the page's own render or after `cx.defer`.
-- **The engine is `alacritty_terminal`, pinned** (`=0.26.0`): its grid, parser and PTY. The page draws the grid
-  itself (`grid.rs`), each glyph pinned to its cell; an upgrade of the engine is a change of its own.
+- **The engine is `alacritty_terminal`, pinned** (`=0.26.0`): its grid, parser and PTY (`src/pty/`: Unix's, and
+  Windows' pseudoconsole). The page draws the grid itself (`grid.rs`), each glyph pinned to its cell; an upgrade of the
+  engine is a change of its own.
 - **A shell is never changed on disk.** The integration is loaded by the environment a terminal starts with (zsh's
-  `ZDOTDIR`, bash's `--init-file`, fish's `XDG_DATA_DIRS`), from the copies the plugin writes to its data folder; the
-  user's own files are read by them, never written.
+  `ZDOTDIR`, bash's `--init-file`, fish's `XDG_DATA_DIRS`; PowerShell reads it as text from its command
+  line, so no execution policy is touched), from the copies the plugin writes to its data folder; the user's own files
+  are read by them, never written.
+- **Keys off a Mac are Ctrl+Shift** (`own` in `lib.rs`, `keys::edit`): Ctrl alone is the shell's, and Artoo leaves it to a
+  terminal.
 - **Pictures are taken with a fresh `HOME`**: `ARTOO_SNAPSHOT_VIEW='terminal:new=<command>…'` (README → For
   contributors) in a scratch home, so no picture shows your history, your commands or your terminals. In a snapshot
   (`ARTOO_SNAPSHOT`) the terminal runs zsh as "you" in Artoo's `HOME`, not the account's (`shell::User::current`),
