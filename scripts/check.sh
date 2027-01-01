@@ -12,6 +12,9 @@ else
   sdk=$(sh scripts/fetch-sdk.sh "$version" "$target")
 fi
 sdk=$(cd "$sdk" && pwd)
+# What rustc reads and what PATH holds are written differently in Git Bash: `D:/a/sdk` and `/d/a/sdk`.
+rustc_sdk=$sdk
+case "$target" in *windows*) rustc_sdk=$(cygpath -m "$sdk") ;; esac
 build=$(sed -n 's/^build=//p' "$sdk/sdk.txt")
 rust=$(sed -n 's/^rustc=rustc \([^ ]*\).*/\1/p' "$sdk/sdk.txt")
 case "$target" in
@@ -22,7 +25,7 @@ esac
 rustup component add --toolchain "$rust" rustfmt clippy >/dev/null 2>&1
 # build.sh's flags: the SDK given to rustc as std is, its identity among them.
 us=$(printf '\037')
-CARGO_ENCODED_RUSTFLAGS="-L${us}dependency=$sdk/deps${us}-L${us}native=$sdk/deps${us}--extern${us}artoo_plugin_sdk=$sdk/deps/$lib${us}--cfg${us}artoo_sdk_build=\"$build\"${us}--check-cfg${us}cfg(artoo_sdk_build,values(any()))"
+CARGO_ENCODED_RUSTFLAGS="-L${us}dependency=$rustc_sdk/deps${us}-L${us}native=$rustc_sdk/deps${us}--extern${us}artoo_plugin_sdk=$rustc_sdk/deps/$lib${us}--cfg${us}artoo_sdk_build=\"$build\"${us}--check-cfg${us}cfg(artoo_sdk_build,values(any()))"
 export CARGO_ENCODED_RUSTFLAGS
 # The doctests are compiled by rustdoc, which reads flags of its own.
 CARGO_ENCODED_RUSTDOCFLAGS=$CARGO_ENCODED_RUSTFLAGS
@@ -32,7 +35,7 @@ export ARTOO_SDK_BUILD=$build
 std=$(rustc "+$rust" --print sysroot)/lib/rustlib/$target/lib
 case "$target" in
   *apple*) export DYLD_LIBRARY_PATH="$sdk/deps:$std${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}" ;;
-  *windows*) export PATH="$sdk/deps:$std:$PATH" ;;
+  *windows*) export PATH="$sdk/deps:$(cygpath -u "$std"):$PATH" ;;
   *) export LD_LIBRARY_PATH="$sdk/deps:$std${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ;;
 esac
 for manifest in Cargo.toml; do
