@@ -86,10 +86,7 @@ pub fn find(page: &Page, engine: &Engine, pt: Point, cx: &mut App) -> Option<Fou
     };
     if let Some((a, b, uri)) = link {
         let target = match uri.strip_prefix("file://") {
-            Some(rest) => {
-                let path = rest.find('/').map_or(rest, |i| &rest[i..]);
-                file_target(page, Path::new(path), None, cx)?
-            }
+            Some(rest) => file_target(page, Path::new(&of_address(rest)), None, cx)?,
             None => Target::Url(uri),
         };
         return Some(Found {
@@ -132,8 +129,8 @@ pub fn find(page: &Page, engine: &Engine, pt: Point, cx: &mut App) -> Option<Fou
             });
         }
         if let Some(rest) = word.strip_prefix("file://") {
-            let path = rest.find('/').map_or(rest, |i| &rest[i..]);
-            let (path, line) = split_line(path);
+            let path = of_address(rest);
+            let (path, line) = split_line(&path);
             return Some(Found {
                 line: pt.line,
                 start: a,
@@ -146,6 +143,7 @@ pub fn find(page: &Page, engine: &Engine, pt: Point, cx: &mut App) -> Option<Fou
     let (path, line) = split_line(&word);
     // A path names a folder or a file's kind; a lone word is not one.
     if !(path.contains('/')
+        || cfg!(windows) && path.contains('\\')
         || path.rsplit_once('.').is_some_and(|(n, ext)| {
             !n.is_empty() && !ext.is_empty() && ext.chars().all(|c| c.is_ascii_alphanumeric())
         }))
@@ -161,10 +159,25 @@ pub fn find(page: &Page, engine: &Engine, pt: Point, cx: &mut App) -> Option<Fou
     })
 }
 
-/// `src/a.rs:10:5` → (`src/a.rs`, 10); `a.rs` → (`a.rs`, none).
+/// The path of `file://<rest>`, as this system writes it.
+fn of_address(rest: &str) -> String {
+    let path = rest.find('/').map_or(rest, |i| &rest[i..]);
+    match cfg!(windows) {
+        true => crate::scan::drive(path),
+        false => path.to_owned(),
+    }
+}
+
+/// `src/a.rs:10:5` → (`src/a.rs`, 10); `a.rs` → (`a.rs`, none); `C:\a.rs:10` → (`C:\a.rs`, 10).
 pub fn split_line(word: &str) -> (&str, Option<u32>) {
-    let mut parts = word.splitn(3, ':');
-    let path = parts.next().unwrap_or(word);
+    let bytes = word.as_bytes();
+    let drive = bytes.len() > 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && matches!(bytes[2], b'/' | b'\\');
+    let from = if drive { 2 } else { 0 };
+    let mut parts = word[from..].splitn(3, ':');
+    let path = &word[..from + parts.next().unwrap_or_default().len()];
     let line = parts.next().and_then(|l| l.parse().ok());
     (path, line)
 }
@@ -192,7 +205,7 @@ fn file_target(page: &Page, path: &Path, line: Option<u32>, cx: &mut App) -> Opt
         p.canonicalize().ok().and_then(|c| {
             c.strip_prefix(root.canonicalize().ok()?)
                 .ok()
-                .map(|r| r.display().to_string())
+                .map(crate::page::slashed)
         })
     };
     if let Some(p) = found {
@@ -209,7 +222,7 @@ fn file_target(page: &Page, path: &Path, line: Option<u32>, cx: &mut App) -> Opt
         code.read_files(false, cx);
         return None;
     }
-    let want = path.display().to_string();
+    let want = crate::page::slashed(path);
     let tail = format!("/{want}");
     let hit = files
         .iter()
@@ -339,6 +352,8 @@ mod tests {
         );
         assert_eq!(split_line("src/main.rs:10:5"), ("src/main.rs", Some(10)));
         assert_eq!(split_line("README.md"), ("README.md", None));
+        assert_eq!(split_line(r"C:\a\b.rs:7:1"), (r"C:\a\b.rs", Some(7)));
+        assert_eq!(split_line(r"C:\a"), (r"C:\a", None));
     }
 
     #[test]

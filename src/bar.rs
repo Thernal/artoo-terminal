@@ -2,8 +2,10 @@
 //! Rename…, Clear, Restart, Save last command…, Close. A terminal is a page of its own, in Open as every page is (the
 //! owner, 2026-12-31): the bar has no tabs.
 
+use crate::own;
 use crate::page::Page;
 use crate::store;
+use artoo_plugin_sdk::core::platform::MAC;
 use artoo_plugin_sdk::core::route::Route;
 use artoo_plugin_sdk::core::storage;
 use artoo_plugin_sdk::gpui::{App, Entity, prelude::*};
@@ -73,8 +75,8 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>) -> Option<BarParts> {
         let new = BarAction::new(
             "tm-first",
             controls::glyph_button("tm-first", "plus", "New terminal", true)
-                .child(keys::caps("⌘T", keys::On::Filled))
-                .tip("New terminal  ⌘T")
+                .child(keys::caps(own("⌘T", "⇧⌘T"), keys::On::Filled))
+                .tip(own("New terminal  ⌘T", "New terminal  ⇧⌘T"))
                 .on_click(move |_, _, cx| {
                     first.update(cx, |p, cx| p.open_new(None, None, None, cx))
                 }),
@@ -97,7 +99,13 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>) -> Option<BarParts> {
     let new = BarAction::new(
         "tm-new",
         icon_button("tm-new", "plus")
-            .tip_two("New terminal", "⌘T  · where it opens, what it runs")
+            .tip_two(
+                "New terminal",
+                own(
+                    "⌘T  · where it opens, what it runs",
+                    "⇧⌘T  · where it opens, what it runs",
+                ),
+            )
             .on_click(move |e, _, cx| {
                 let at = e.position();
                 menu_page.update(cx, |p, cx| p.new_menu(at, cx));
@@ -108,13 +116,13 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>) -> Option<BarParts> {
             fold_page.update(cx, |p, cx| p.open_new(None, None, None, cx))
         })
         .icon("plus")
-        .key("⌘T"),
+        .key(own("⌘T", "⇧⌘T")),
     )
     .fold_order(2);
     let find = BarAction::new(
         "tm-find",
         icon_button("tm-find", "search")
-            .tip_two("Find", "⌘F")
+            .tip_two("Find", own("⌘F", "⇧⌘F"))
             .on_click({
                 let page = page.clone();
                 move |_, _, cx| page.update(cx, |p, cx| p.open_find(cx))
@@ -123,14 +131,14 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>) -> Option<BarParts> {
     .folds(
         MenuItem::new("Find…", on(Page::open_find))
             .icon("search")
-            .key("⌘F"),
+            .key(own("⌘F", "⇧⌘F")),
     )
     .fold_order(1);
     // Beside Find, so it is seen (the owner, 2026-12-29).
     let comment = BarAction::new(
         "tm-comment-bar",
         icon_button("tm-comment-bar", "message")
-            .tip_two("Comment for Claude", "⌥⌘C")
+            .tip_two("Comment for Claude", own("⌥⌘C", "⌥⇧⌘C"))
             .on_click({
                 let page = page.clone();
                 move |_, _, cx| page.update(cx, crate::comment::open)
@@ -139,7 +147,7 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>) -> Option<BarParts> {
     .folds(
         MenuItem::new("Comment for Claude…", on(crate::comment::open))
             .icon("message")
-            .key("⌥⌘C"),
+            .key(own("⌥⌘C", "⌥⇧⌘C")),
     )
     .fold_order(2);
     let rename_page = page.clone();
@@ -161,9 +169,11 @@ pub fn bar(page: &Entity<Page>, route: Option<&Route>) -> Option<BarParts> {
         )
         .icon("bookmark"),
         // Asked first when it runs something (177).
-        MenuItem::new("Close", on(Page::close_shown))
-            .icon("x")
-            .key("⌘W"),
+        // Ctrl+W is the shell's: it takes the word before the cursor.
+        match (MenuItem::new("Close", on(Page::close_shown)).icon("x"), MAC) {
+            (close, true) => close.key("⌘W"),
+            (close, false) => close,
+        },
     ];
     Some(BarParts {
         actions: vec![new, comment, find],

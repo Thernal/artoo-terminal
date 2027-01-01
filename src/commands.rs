@@ -328,7 +328,7 @@ impl Page {
                 .icon(if main { "folder" } else { "git-compare" })
                 .checked(main);
                 if main {
-                    item = item.key("⌘T");
+                    item = item.key(crate::own("⌘T", "⇧⌘T"));
                 }
                 if let Some(b) = branch.filter(|_| !main) {
                     item = item.quiet(b);

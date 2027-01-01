@@ -1,10 +1,11 @@
-//! A terminal's engine: the shell on a PTY, and the reader that parses what it writes into the grid
+//! A terminal's engine: the shell on a pseudoterminal (`pty`), and the reader that parses what it writes into the grid
 //! (`alacritty_terminal`, pinned) on a thread of its own, keeping what the shell's integration says between the lines
 //! (`scan`): a mark at each prompt, the command and how it ended, the folder, a program asking for you.
 //!
 //! A mark is a link no program writes (`artoo-mark:<id>`) laid over the prompt's cells as they are printed, so it moves
 //! with them as the grid scrolls, reflows or drops its oldest lines, as the cells do.
 
+use crate::pty::{self, Pty, Source, Start};
 use crate::scan::{Said, Scan};
 use alacritty_terminal::event::{Event, EventListener, WindowSize};
 use alacritty_terminal::grid::Dimensions;
@@ -12,11 +13,8 @@ use alacritty_terminal::index::{Column, Line, Point};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::{Config, Osc52, Term};
-use alacritty_terminal::tty::{self, Options, Pty, Shell};
 use alacritty_terminal::vte::ansi::{self, Processor, Rgb};
-use std::fs::File;
 use std::io::{Read, Write};
-use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
@@ -128,42 +126,32 @@ impl EventListener for Listener {
     }
 }
 
-/// A terminal's running shell and its grid.
 /// The size a screen was last drawn at: a new shell starts at it, so its first prompt is not drawn again at once.
 pub static LAST_SIZE: Mutex<Option<Size>> = Mutex::new(None);
 
+/// Where what is typed, and what a program asked for, is written.
+type Sink = Arc<Mutex<Box<dyn Write + Send>>>;
+
+/// A terminal's running shell and its grid.
 pub struct Engine {
     pub term: Arc<FairMutex<Term<Listener>>>,
     pub shared: Arc<Mutex<Shared>>,
-    writer: Arc<Mutex<File>>,
-    pty: Mutex<Option<Pty>>,
-    master: RawFd,
-    pid: u32,
+    writer: Sink,
+    pty: Pty,
     size: Mutex<Size>,
 }
 
 impl Engine {
-    /// Starts `program args` in `folder` on a new PTY of `size`; the reader tells `wake` what is new.
+    /// Starts `start` on a new pseudoterminal of `size`; the reader tells `wake` what is new.
     pub fn start(
-        program: String,
-        args: Vec<String>,
-        folder: PathBuf,
+        start: Start,
         size: Size,
         palette: Palette,
         wake: async_channel::Sender<Wake>,
     ) -> std::io::Result<Engine> {
-        let options = Options {
-            shell: Some(Shell::new(program, args)),
-            working_directory: Some(folder.clone()),
-            drain_on_exit: true,
-            env: Default::default(),
-        };
-        let pty = tty::new(&options, size.window(), 0)?;
-        let master = pty.file().as_raw_fd();
-        let pid = pty.child().id();
-        // The reader blocks on its own copy of the PTY; the page writes on another.
-        let reader = dup_blocking(master)?;
-        let writer = Arc::new(Mutex::new(dup_blocking(master)?));
+        let folder = start.folder.clone();
+        let (pty, source, sink) = pty::open(start, size.window())?;
+        let writer: Sink = Arc::new(Mutex::new(sink));
         let config = Config {
             scrolling_history: SCROLLBACK,
             // A program's output never writes the clipboard (Design round 33, C1).
@@ -177,14 +165,13 @@ impl Engine {
             ..Shared::default()
         }));
         let reading = Reader {
-            file: reader,
+            source,
             term: term.clone(),
             shared: shared.clone(),
             writer: writer.clone(),
             listener,
             palette,
             wake,
-            pid,
             size: Arc::new(Mutex::new(size)),
         };
         std::thread::Builder::new()
@@ -194,9 +181,7 @@ impl Engine {
             term,
             shared,
             writer,
-            pty: Mutex::new(Some(pty)),
-            master,
-            pid,
+            pty,
             size: Mutex::new(size),
         })
     }
@@ -220,12 +205,7 @@ impl Engine {
         if let Ok(mut last) = LAST_SIZE.lock() {
             *last = Some(size);
         }
-        if let Ok(mut pty) = self.pty.lock()
-            && let Some(pty) = pty.as_mut()
-        {
-            use alacritty_terminal::event::OnResize;
-            pty.on_resize(size.window());
-        }
+        self.pty.resize(size.window());
         self.term.lock().resize(size);
     }
 
@@ -240,33 +220,23 @@ impl Engine {
 
     /// The shell's process id.
     pub fn pid(&self) -> u32 {
-        self.pid
+        self.pty.pid()
     }
 
-    /// The program in front of the shell, when one runs: its process group and its name.
+    /// The program in front of the shell, when one runs: its id and its name.
     pub fn foreground(&self) -> Option<(i32, String)> {
-        // SAFETY: a query on a descriptor this engine owns.
-        let group = unsafe { libc::tcgetpgrp(self.master) };
-        (group > 0 && group as u32 != self.pid).then(|| (group, crate::procs::name(group)))
+        self.pty.foreground()
     }
 
     /// A line editor reads the terminal (zsh's ZLE, readline, fish): it is out of canonical mode, so what is typed is
-    /// not echoed before the prompt is drawn.
+    /// not echoed before the prompt is drawn. A Windows console does not say, and answers no.
     pub fn editing(&self) -> bool {
-        // SAFETY: a query on a descriptor this engine owns, into a struct it fills.
-        unsafe {
-            let mut t: libc::termios = std::mem::zeroed();
-            libc::tcgetattr(self.master, &mut t) == 0 && t.c_lflag & libc::ICANON == 0
-        }
+        self.pty.editing()
     }
 
-    /// The shell and what it runs stopped, the PTY closed: on a thread of its own, as a program that ignores the
-    /// hangup would hold it.
+    /// The shell and what it runs stopped, the pseudoterminal closed.
     pub fn stop(&self) {
-        let pty = self.pty.lock().ok().and_then(|mut p| p.take());
-        if let Some(pty) = pty {
-            std::thread::spawn(move || drop(pty));
-        }
+        self.pty.close();
     }
 
     /// The text of the cells between `start` and `end`, as the grid joins them.
@@ -420,30 +390,14 @@ impl Drop for Engine {
     }
 }
 
-/// A blocking copy of a descriptor: the PTY's own is left non-blocking, as alacritty set it.
-fn dup_blocking(fd: RawFd) -> std::io::Result<File> {
-    // SAFETY: a new descriptor this function owns from here on.
-    unsafe {
-        let copy = libc::dup(fd);
-        if copy < 0 {
-            return Err(std::io::Error::last_os_error());
-        }
-        let flags = libc::fcntl(copy, libc::F_GETFL);
-        libc::fcntl(copy, libc::F_SETFL, flags & !libc::O_NONBLOCK);
-        libc::fcntl(copy, libc::F_SETFD, libc::FD_CLOEXEC);
-        Ok(File::from_raw_fd(copy))
-    }
-}
-
 struct Reader {
-    file: File,
+    source: Source,
     term: Arc<FairMutex<Term<Listener>>>,
     shared: Arc<Mutex<Shared>>,
-    writer: Arc<Mutex<File>>,
+    writer: Sink,
     listener: Listener,
     palette: Palette,
     wake: async_channel::Sender<Wake>,
-    pid: u32,
     size: Arc<Mutex<Size>>,
 }
 
@@ -453,7 +407,7 @@ impl Reader {
         let mut scan = Scan::default();
         let mut buf = vec![0u8; 64 * 1024];
         loop {
-            let n = match self.file.read(&mut buf) {
+            let n = match self.source.read(&mut buf) {
                 Ok(0) => break,
                 Ok(n) => n,
                 Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
@@ -481,12 +435,7 @@ impl Reader {
                 let _ = self.wake.try_send(w);
             }
         }
-        // SAFETY: the shell is this process's child; its status is read once it ended.
-        let code = unsafe {
-            let mut status = 0;
-            let waited = libc::waitpid(self.pid as i32, &mut status, libc::WNOHANG);
-            (waited > 0 && libc::WIFEXITED(status)).then(|| libc::WEXITSTATUS(status))
-        };
+        let code = self.source.code();
         if let Ok(mut s) = self.shared.lock() {
             s.exited = Some(code.unwrap_or(0));
         }
@@ -672,3 +621,127 @@ pub fn marks_in(term: &Term<Listener>, from: Line, to: Line) -> Vec<(Line, u32)>
 }
 
 pub use ansi::{Color, NamedColor};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    const SIZE: Size = Size {
+        cols: 100,
+        rows: 30,
+        cell_width: 7.,
+        cell_height: 20.,
+    };
+
+    fn started(start: Start) -> Engine {
+        let palette = Arc::new(Mutex::new([Rgb { r: 0, g: 0, b: 0 }; 18]));
+        let (tx, _rx) = async_channel::unbounded();
+        Engine::start(start, SIZE, palette, tx).unwrap()
+    }
+
+    /// Waits for `ready`; what the terminal shows is said when it never is.
+    fn until(e: &Engine, what: &str, ready: impl Fn(&Engine) -> bool) {
+        let since = Instant::now();
+        while !ready(e) {
+            assert!(
+                since.elapsed() < Duration::from_secs(60),
+                "{what}: {:?}\n{}",
+                e.shared.lock().unwrap().marks,
+                shown(e)
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn shown(e: &Engine) -> String {
+        let top = Line(-(e.term.lock().grid().history_size() as i32));
+        e.text(
+            Point::new(top, Column(0)),
+            Point::new(Line(SIZE.rows as i32 - 1), Column(SIZE.cols as usize - 1)),
+        )
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_program_is_read_answered_and_its_end_told() {
+        let e = started(Start {
+            program: "/bin/sh".into(),
+            args: vec!["-c".into(), "read x; echo \"got $x\"; exit 3".into()],
+            folder: std::env::temp_dir(),
+            ..Start::default()
+        });
+        assert!(e.pid() > 0);
+        e.write(b"hello\r");
+        until(&e, "its end", |e| e.shared.lock().unwrap().exited.is_some());
+        assert!(shown(&e).contains("got hello"), "{}", shown(&e));
+        assert_eq!(e.shared.lock().unwrap().exited, Some(3));
+    }
+
+    /// Each PowerShell the system has, as a terminal starts it: its prompt marked, a command known, how it ended, the
+    /// folder it went to, its end.
+    #[cfg(windows)]
+    #[test]
+    fn powershell_marks_its_prompts_and_commands() {
+        let user = crate::shell::User::current();
+        let shells = crate::shell::powershells();
+        assert!(!shells.is_empty());
+        for shell in shells {
+            println!("{}", shell.display());
+            let user = crate::shell::User {
+                shell,
+                ..user.clone()
+            };
+            let home = user.home.clone();
+            let e = started(crate::shell::command(&user, true, home.clone()));
+            let at_prompt = |n: usize| {
+                move |e: &Engine| {
+                    let s = e.shared.lock().unwrap();
+                    s.at_input && s.marks.len() == n
+                }
+            };
+            until(&e, "the first prompt", at_prompt(1));
+            assert_eq!(e.shared.lock().unwrap().folder.as_deref(), Some(&*home));
+            e.write("echo 'artoo; \u{259}'\r".as_bytes());
+            until(&e, "the second prompt", at_prompt(2));
+            e.write(b"cmd /c exit 7\r");
+            until(&e, "the third prompt", at_prompt(3));
+            e.write(b"cd C:\\Windows\r");
+            until(&e, "the fourth prompt", at_prompt(4));
+            {
+                let s = e.shared.lock().unwrap();
+                let ran: Vec<_> = (s.marks.iter())
+                    .map(|m| (m.command.as_deref().unwrap_or_default(), m.exit))
+                    .collect();
+                assert_eq!(
+                    ran,
+                    [
+                        ("echo 'artoo; \u{259}'", Some(0)),
+                        ("cmd /c exit 7", Some(7)),
+                        ("cd C:\\Windows", Some(0)),
+                        ("", None)
+                    ]
+                );
+                assert_eq!(
+                    s.folder.as_deref(),
+                    Some(std::path::Path::new("C:\\Windows"))
+                );
+            }
+            // The marks are on the lines of their prompts, and what the command wrote is on the screen.
+            let screen = shown(&e);
+            assert!(
+                screen.lines().any(|l| l.trim() == "artoo; \u{259}"),
+                "{screen}"
+            );
+            let found = {
+                let term = e.term.lock();
+                marks_in(&term, Line(0), Line(SIZE.rows as i32 - 1))
+            };
+            assert_eq!(found.iter().map(|m| m.1).collect::<Vec<_>>(), [1, 2, 3, 4]);
+            e.resize(Size { cols: 80, ..SIZE });
+            e.write(b"exit 5\r");
+            until(&e, "its end", |e| e.shared.lock().unwrap().exited.is_some());
+            assert_eq!(e.shared.lock().unwrap().exited, Some(5));
+        }
+    }
+}

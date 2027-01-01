@@ -3,7 +3,44 @@
 //! line edits: ⌘← and ⌘→ to the line's ends, ⌘⌫ the line before the cursor, ⌥← and ⌥→ by words.
 
 use alacritty_terminal::term::TermMode;
+use artoo_plugin_sdk::core::platform::MAC;
 use artoo_plugin_sdk::gpui::Keystroke;
+
+/// A key the screen takes itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edit {
+    Copy,
+    Paste,
+    All,
+}
+
+/// What `key` does to the screen, if not the program's: ⌘C, ⌘V and ⌘A on a Mac; Ctrl+Shift with them elsewhere, as
+/// Ctrl is the shell's. On Windows Ctrl+V pastes too, and Ctrl+C copies while something is `picked`, as Windows
+/// Terminal has them.
+pub fn edit(key: &Keystroke, picked: bool) -> Option<Edit> {
+    edit_on(key, picked, MAC, cfg!(windows))
+}
+
+fn edit_on(key: &Keystroke, picked: bool, mac: bool, windows: bool) -> Option<Edit> {
+    let m = &key.modifiers;
+    let edit = match key.key.to_ascii_lowercase().as_str() {
+        "c" => Edit::Copy,
+        "v" => Edit::Paste,
+        "a" => Edit::All,
+        _ => return None,
+    };
+    if m.alt || m.function {
+        return None;
+    }
+    let ours = match mac {
+        true => m.platform && !m.control,
+        false => {
+            let alone = windows && (edit == Edit::Paste || edit == Edit::Copy && picked);
+            m.control && !m.platform && (m.shift || alone)
+        }
+    };
+    ours.then_some(edit)
+}
 
 /// The bytes `key` sends in `mode`; none for a key that sends nothing.
 pub fn bytes(key: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
@@ -28,7 +65,7 @@ pub fn bytes(key: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
             esc(&format!("[{n}~"))
         }
     };
-    if m.platform {
+    if MAC && m.platform {
         return match key.key.as_str() {
             "left" => Some(vec![0x01]),
             "right" => Some(vec![0x05]),
@@ -47,8 +84,8 @@ pub fn bytes(key: &Keystroke, mode: TermMode) -> Option<Vec<u8>> {
         "backspace" => return Some(vec![0x7f]),
         "space" if m.control => return Some(vec![0]),
         // ⌥← ⌥→ by words, as a Mac's terminals send them.
-        "left" if m.alt && !m.shift && !m.control => return esc("b"),
-        "right" if m.alt && !m.shift && !m.control => return esc("f"),
+        "left" if MAC && m.alt && !m.shift && !m.control => return esc("b"),
+        "right" if MAC && m.alt && !m.shift && !m.control => return esc("f"),
         "up" => return csi_mod('A'),
         "down" => return csi_mod('B'),
         "right" => return csi_mod('C'),
@@ -162,11 +199,35 @@ mod tests {
             bytes(&key("shift-up"), TermMode::empty()),
             Some(b"\x1b[1;2A".to_vec())
         );
+        let word = if MAC { "\x1bb" } else { "\x1b[1;3D" };
         assert_eq!(
             bytes(&key("alt-left"), TermMode::empty()),
-            Some(b"\x1bb".to_vec())
+            Some(word.as_bytes().to_vec())
         );
-        assert_eq!(bytes(&key("cmd-left"), TermMode::empty()), Some(vec![1]));
+        if MAC {
+            assert_eq!(bytes(&key("cmd-left"), TermMode::empty()), Some(vec![1]));
+        }
+    }
+
+    #[test]
+    fn ctrl_c_is_the_shells_and_copies_only_what_is_picked_on_windows() {
+        let on = |spec: &str, picked, system: (bool, bool)| {
+            edit_on(&key(spec), picked, system.0, system.1)
+        };
+        let (mac, windows, linux) = ((true, false), (false, true), (false, false));
+        assert_eq!(on("cmd-c", false, mac), Some(Edit::Copy));
+        assert_eq!(on("ctrl-c", true, mac), None);
+        assert_eq!(on("ctrl-c", false, windows), None);
+        assert_eq!(on("ctrl-c", true, windows), Some(Edit::Copy));
+        assert_eq!(on("ctrl-c", true, linux), None);
+        assert_eq!(on("ctrl-v", false, windows), Some(Edit::Paste));
+        assert_eq!(on("ctrl-v", false, linux), None);
+        assert_eq!(on("ctrl-a", false, windows), None);
+        for system in [windows, linux] {
+            assert_eq!(on("ctrl-shift-v", false, system), Some(Edit::Paste));
+            assert_eq!(on("ctrl-shift-a", false, system), Some(Edit::All));
+            assert_eq!(on("ctrl-alt-v", false, system), None);
+        }
     }
 
     #[test]

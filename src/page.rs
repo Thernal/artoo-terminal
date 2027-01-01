@@ -5,11 +5,13 @@
 
 use crate::engine::Engine;
 use crate::grid::{self, Hooks, Look, Metrics, Screen};
+use crate::keys::Edit;
 use crate::store::{self, Changed, Store, Terminal};
 use alacritty_terminal::grid::{Dimensions, Scroll};
 use alacritty_terminal::index::{Column, Line, Point, Side};
 use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::term::TermMode;
+use artoo_plugin_sdk::core::platform::MAC;
 use artoo_plugin_sdk::core::route::Route;
 use artoo_plugin_sdk::gpui::{
     self, AnyElement, App, ClipboardItem, Context, Entity, FontWeight, KeyDownEvent, Modifiers,
@@ -256,7 +258,7 @@ impl Page {
         cx: &mut Context<Self>,
     ) {
         if self.root.as_os_str().is_empty() {
-            self.root = PathBuf::from(std::env::var("HOME").unwrap_or_default());
+            self.root = crate::shell::User::home().to_owned();
             let (root, frame) = (self.root.clone(), self.frame.clone());
             self.store.update(cx, |s, _| s.add_frame(root, frame));
         }
@@ -279,7 +281,7 @@ impl Page {
         }
     }
 
-    /// A key while the screen has the keyboard: to the program, but ⌘C, ⌘V and ⌘A, which copy, paste and select.
+    /// A key while the screen has the keyboard: to the program, but the ones that copy, paste and select (`keys::edit`).
     pub fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> Typed {
         let Some(engine) = self.engine(cx) else {
             return Typed::Kept;
@@ -288,10 +290,10 @@ impl Page {
         if k.key == "escape" && k.modifiers.number_of_modifiers() == 0 && self.escape(cx) {
             return Typed::Kept;
         }
-        self.cmd = k.modifiers.platform;
-        if k.modifiers.platform && !k.modifiers.control && !k.modifiers.alt {
-            match k.key.as_str() {
-                "v" => {
+        self.cmd = grid::link_key(&k.modifiers);
+        if let Some(edit) = crate::keys::edit(k, self.selected(cx).is_some()) {
+            match edit {
+                Edit::Paste => {
                     if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
                         let mode = *engine.term.lock().mode();
                         engine.write(&crate::keys::paste(&text, mode));
@@ -299,15 +301,19 @@ impl Page {
                     }
                     return Typed::Kept;
                 }
-                "a" => {
+                Edit::All => {
                     self.select_all(&engine, cx);
                     return Typed::Kept;
                 }
-                "c" => {
+                Edit::Copy => {
                     self.copy(cx);
+                    // The next Ctrl+C is the shell's again.
+                    if !MAC {
+                        engine.term.lock().selection = None;
+                        cx.notify();
+                    }
                     return Typed::Kept;
                 }
-                _ => {}
             }
         }
         let mode = *engine.term.lock().mode();
@@ -639,10 +645,10 @@ impl Page {
             }
         };
         let mut copy = MenuItem::new("Copy", on(Page::copy)).icon("copy");
-        copy.key = "⌘C";
+        copy.key = crate::own("⌘C", "⇧⌘C");
         if !picked {
             copy = MenuItem::off("Copy");
-            copy.key = "⌘C";
+            copy.key = crate::own("⌘C", "⇧⌘C");
         }
         let mut paste = MenuItem::new(
             "Paste",
@@ -656,7 +662,7 @@ impl Page {
                 }
             }),
         );
-        paste.key = "⌘V";
+        paste.key = crate::own("⌘V", "⇧⌘V");
         let paste = paste.icon(crate::glyphs::CLIPBOARD);
         let mut all = MenuItem::new(
             "Select all",
@@ -666,10 +672,10 @@ impl Page {
                 }
             }),
         );
-        all.key = "⌘A";
+        all.key = crate::own("⌘A", "⇧⌘A");
         let all = all.icon(crate::glyphs::TEXT_SELECT);
         let mut find = MenuItem::new("Find…", on(Page::open_find)).icon("search");
-        find.key = "⌘F";
+        find.key = crate::own("⌘F", "⇧⌘F");
         // What the selection is, then what the screen is (Design round 82, B2; The Design's 180).
         groups.push(vec![copy, paste, all]);
         groups.push(vec![
@@ -1134,8 +1140,17 @@ pub fn home_relative(path: &Path) -> String {
     let home = crate::shell::User::home();
     match path.strip_prefix(home) {
         Ok(rest) if rest.as_os_str().is_empty() => "~".into(),
-        Ok(rest) if home.parent().is_some() => format!("~/{}", rest.display()),
-        _ => path.display().to_string(),
+        Ok(rest) if home.parent().is_some() => format!("~/{}", slashed(rest)),
+        _ => slashed(path),
+    }
+}
+
+/// A path as Artoo writes every path, its parts a `/` apart on Windows too.
+pub fn slashed(path: &Path) -> String {
+    let text = path.display().to_string();
+    match cfg!(windows) {
+        true => text.replace('\\', "/"),
+        false => text,
     }
 }
 
@@ -1183,10 +1198,13 @@ pub fn clock(t: SystemTime) -> String {
     let secs = t
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs()) as libc::time_t;
-    // SAFETY: localtime_r writes into the struct we own.
+    // SAFETY: it writes into the struct we own.
     let tm = unsafe {
         let mut tm: libc::tm = std::mem::zeroed();
+        #[cfg(unix)]
         libc::localtime_r(&secs, &mut tm);
+        #[cfg(windows)]
+        libc::localtime_s(&mut tm, &secs);
         tm
     };
     format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
@@ -1227,7 +1245,8 @@ impl Render for Page {
         // How to leave while ⌘ is held, never at rest (Design rounds 76 and 82, B4).
         // While ⌘ is held over no link: the keys that stay the app's (The Design's 182; over a link, 179, its tooltip
         // alone).
-        let keys_line = self.focused && self.cmd && self.link.is_none();
+        // Held for each letter it sends, Ctrl would flash it: a Mac's alone.
+        let keys_line = MAC && self.focused && self.cmd && self.link.is_none();
         let restored = t.restored.clone();
         let bar = self.render_pane_bar(t, s.user.shell_name());
         if stale {

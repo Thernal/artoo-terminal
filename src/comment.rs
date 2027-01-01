@@ -136,14 +136,14 @@ fn last_output(page: &Page, engine: &Engine, cx: &App) -> Option<u32> {
 pub fn menu_item(page: &Page, engine: &Engine, cx: &mut Context<Page>) -> MenuItem {
     let words = "Comment for Claude…";
     if picked(engine).is_none() && last_output(page, engine, cx).is_none() {
-        return MenuItem::off(words).key("⌥⌘C");
+        return MenuItem::off(words).key(crate::own("⌥⌘C", "⌥⇧⌘C"));
     }
     let weak = cx.weak_entity();
     MenuItem::new(words, move |_, cx| {
         weak.update(cx, open).ok();
     })
     .icon("message")
-    .key("⌥⌘C")
+    .key(crate::own("⌥⌘C", "⌥⇧⌘C"))
 }
 
 /// Comment beside the lines selected, once the pointer let them go (the owner, 2026-12-29: ⌥⌘C and a mark's menu alone
@@ -192,7 +192,7 @@ pub fn render_button(
                     Some("message"),
                     "Comment",
                 )
-                .tip_two("Comment for Claude", "⌥⌘C")
+                .tip_two("Comment for Claude", crate::own("⌥⌘C", "⌥⇧⌘C"))
                 .on_click(move |_, _, cx| {
                     weak.update(cx, open).ok();
                 }),
@@ -304,7 +304,7 @@ impl Page {
             _ => {}
         }
         // The request composer's helper keys: ⌘B, ⌘⇧E, ⌘⇧K.
-        let helper = match (k.key.as_str(), k.modifiers.platform, k.modifiers.shift) {
+        let helper = match (k.key.as_str(), k.modifiers.secondary(), k.modifiers.shift) {
             ("b", true, false) => Some(Helper::Bold),
             ("e", true, true) => Some(Helper::Code),
             ("k", true, true) => Some(Helper::Link),

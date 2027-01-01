@@ -191,7 +191,7 @@ pub fn menu_items(page: &Page, id: u32, cx: &mut Context<Page>) -> Vec<Vec<MenuI
     let _ = page;
     let mut comment =
         MenuItem::new("Comment for Claude…", act(crate::comment::open_on_mark)).icon("message");
-    comment.key = "⌥⌘C";
+    comment.key = crate::own("⌥⌘C", "⌥⇧⌘C");
     let copy = MenuItem::new(
         "Copy output",
         act(|p, id, cx| {
@@ -205,7 +205,7 @@ pub fn menu_items(page: &Page, id: u32, cx: &mut Context<Page>) -> Vec<Vec<MenuI
     .icon("copy");
     let mut again =
         MenuItem::new("Run again", act(|p, id, cx| run_again(p, Some(id), cx))).icon("rotate-ccw");
-    again.key = "⌘R";
+    again.key = crate::own("⌘R", "⇧⌘R");
     let save = MenuItem::new(
         "Save as command…",
         act(|p, id, cx| crate::save::open_from_mark(p, Some(id), cx)),
@@ -385,7 +385,10 @@ fn render_strip(page: &Page, y: f32, h: f32, r: &Restored, cx: &mut Context<Page
                 "Run again",
             )
         }
-        .tip_two(format!("Run {cmd} again"), format!("in {folder}  ⌘↵"))
+        .tip_two(
+            format!("Run {cmd} again"),
+            format!("in {folder}  {}", crate::own("⌘↵", "⇧⌘↵")),
+        )
         .on_click(move |_, _, cx| {
             weak.update(cx, run_restored).ok();
         })

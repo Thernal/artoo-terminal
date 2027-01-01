@@ -188,7 +188,23 @@ fn folder(url: &str) -> Option<PathBuf> {
             bytes.push(b);
         }
     }
-    Some(PathBuf::from(String::from_utf8(bytes).ok()?))
+    let path = String::from_utf8(bytes).ok()?;
+    Some(PathBuf::from(if cfg!(windows) {
+        drive(&path)
+    } else {
+        path
+    }))
+}
+
+/// A file address's path as Windows writes it: `/C:/Users` is `C:\Users`, `///server/share` is `\\server\share`.
+pub fn drive(path: &str) -> String {
+    let bytes = path.as_bytes();
+    let lettered = bytes.len() > 2 && bytes[1].is_ascii_alphabetic() && bytes[2] == b':';
+    let path = match path.strip_prefix('/') {
+        Some(rest) if lettered || rest.starts_with("//") => rest,
+        _ => path,
+    };
+    path.replace('/', "\\")
 }
 
 /// A command line as the integration wrote it: `\\` a backslash, `\xHH` a byte (`;` and controls).
@@ -320,5 +336,12 @@ mod tests {
         assert_eq!(said("1337;ArtooClock=25:00"), None);
         assert_eq!(said("1337;ArtooAt=08:51"), Some(Said::Own(31_860)));
         assert_eq!(said("1337;File=x"), None);
+    }
+
+    #[test]
+    fn a_windows_folder_is_read_out_of_its_address() {
+        assert_eq!(drive("/C:/Users/you"), r"C:\Users\you");
+        assert_eq!(drive("/C:/"), r"C:\");
+        assert_eq!(drive("///server/share"), r"\\server\share");
     }
 }

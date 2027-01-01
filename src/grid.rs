@@ -717,7 +717,7 @@ fn indexed(i: u8, colors: &Colors) -> Rgba {
 
 /// Whether ⌘ (Ctrl on the other systems) is the link key.
 pub fn link_key(m: &Modifiers) -> bool {
-    m.platform
+    m.secondary()
 }
 
 /// A press as a program asked to hear it (SGR, 1006), or as xterm's six bytes; none when it does not ask.

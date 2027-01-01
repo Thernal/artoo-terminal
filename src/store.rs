@@ -459,7 +459,6 @@ impl Store {
 
     /// The shell started for `t`: its last lines first when it came back, the strip's two lines under them.
     fn start(&mut self, t: &mut Terminal, lines: Option<String>, cx: &mut Context<Self>) {
-        let (program, args) = shell::command(&self.user, true);
         let (tx, rx) = async_channel::bounded(1024);
         let folder = if t.folder.is_dir() {
             t.folder.clone()
@@ -472,7 +471,12 @@ impl Store {
             cell_width: 7.,
             cell_height: 20.,
         });
-        match Engine::start(program, args, folder, size, palette(), tx) {
+        match Engine::start(
+            shell::command(&self.user, true, folder),
+            size,
+            palette(),
+            tx,
+        ) {
             Ok(engine) => {
                 if let Some(lines) = lines {
                     engine.restore(&lines);
@@ -782,6 +786,11 @@ pub fn command_name(cmd: &str) -> String {
         .find(|w| !w.contains('='))
         .unwrap_or(cmd);
     let name = first.rsplit('/').next().unwrap_or(first);
+    // `C:\tools\node.exe` is `node` on Windows.
+    let name = match cfg!(windows) {
+        true => shell::plain(name.rsplit('\\').next().unwrap_or(name)),
+        false => name,
+    };
     if name.is_empty() {
         "shell".into()
     } else {

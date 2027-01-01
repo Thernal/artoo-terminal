@@ -22,12 +22,14 @@ mod marks;
 mod notify;
 mod page;
 mod procs;
+mod pty;
 mod save;
 mod scan;
 mod settings;
 mod shell;
 mod store;
 
+use artoo_plugin_sdk::core::platform::MAC;
 use artoo_plugin_sdk::core::route::Route;
 use artoo_plugin_sdk::gpui::{
     self, App, AppContext, Context, Entity, KeyDownEvent, Window, prelude::*,
@@ -60,6 +62,7 @@ gpui::actions!(
         ShowEnded,
         ShowAgents,
         EditCommands,
+        CopySelection,
     ]
 );
 
@@ -97,6 +100,12 @@ struct Here(Option<PathBuf>);
 
 impl gpui::Global for Here {}
 
+/// A key of the terminal's own: on a Mac its ⌘ one; elsewhere the one with ⇧ (Ctrl+Shift), as Ctrl alone is the shell's
+/// and Artoo leaves it to a terminal.
+pub fn own(mac: &'static str, elsewhere: &'static str) -> &'static str {
+    if MAC { mac } else { elsewhere }
+}
+
 /// The space's commands, in ⌘K's order.
 fn commands() -> Vec<Action> {
     let a = |id: &'static str, act: Box<dyn gpui::Action>, words: &'static str| {
@@ -106,10 +115,10 @@ fn commands() -> Vec<Action> {
         }
         .words(words)
     };
-    vec![
+    let mut all = vec![
         a("terminal.new", Box::new(NewTerminal), "New terminal")
             .icon("terminal")
-            .key("cmd-t", SPACE_KEYS)
+            .key(own("cmd-t", "cmd-shift-t"), SPACE_KEYS)
             .order(60),
         a(
             "terminal.find",
@@ -117,7 +126,7 @@ fn commands() -> Vec<Action> {
             "Find in the terminal",
         )
         .icon("search")
-        .key("cmd-f", SPACE_KEYS)
+        .key(own("cmd-f", "cmd-shift-f"), SPACE_KEYS)
         .here("Find…")
         .order(61),
         a(
@@ -126,7 +135,7 @@ fn commands() -> Vec<Action> {
             "Run the last command again",
         )
         .icon("rotate-ccw")
-        .key("cmd-r", SPACE_KEYS)
+        .key(own("cmd-r", "cmd-shift-r"), SPACE_KEYS)
         .here("Run again")
         .order(62),
         a(
@@ -134,10 +143,10 @@ fn commands() -> Vec<Action> {
             Box::new(PreviousCommand),
             "Previous command",
         )
-        .key("cmd-up", SPACE_KEYS)
+        .key(own("cmd-up", "cmd-shift-up"), SPACE_KEYS)
         .order(63),
         a("terminal.next", Box::new(NextCommand), "Next command")
-            .key("cmd-down", SPACE_KEYS)
+            .key(own("cmd-down", "cmd-shift-down"), SPACE_KEYS)
             .order(64),
         a(
             "terminal.comment",
@@ -145,7 +154,7 @@ fn commands() -> Vec<Action> {
             "Comment for Claude…",
         )
         .icon("message")
-        .key("alt-cmd-c", SPACE_KEYS)
+        .key(own("alt-cmd-c", "alt-cmd-shift-c"), SPACE_KEYS)
         .here("Comment for Claude…")
         .order(65),
         a(
@@ -162,7 +171,7 @@ fn commands() -> Vec<Action> {
             Box::new(RunRestored),
             "Run again what stopped when Artoo quit",
         )
-        .key("cmd-enter", SPACE_KEYS)
+        .key(own("cmd-enter", "cmd-shift-enter"), SPACE_KEYS)
         .order(67),
         a(
             "terminal.edit-commands",
@@ -171,7 +180,21 @@ fn commands() -> Vec<Action> {
         )
         .icon("pencil")
         .order(68),
-    ]
+    ];
+    // ⌘C reaches the screen itself on a Mac; Ctrl+Shift+C is Artoo's own elsewhere, so here it is a command.
+    if !MAC {
+        all.push(
+            a(
+                "terminal.copy",
+                Box::new(CopySelection),
+                "Copy the terminal's selection",
+            )
+            .icon("copy")
+            .key("cmd-shift-c", SPACE_KEYS)
+            .order(69),
+        );
+    }
+    all
 }
 
 /// Whether `view`'s input is open, noted each time `view` changes: the shell asks while `view` may be drawing.
@@ -270,6 +293,7 @@ fn install(cx: &mut App) {
                 }),
             ),
             (Box::new(FindInTerminal), on(Page::open_find)),
+            (Box::new(CopySelection), on(Page::copy)),
             (
                 Box::new(RunAgain),
                 on(|p, cx| marks::run_again(p, None, cx)),
