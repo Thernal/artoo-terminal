@@ -1,4 +1,4 @@
-//! The program a terminal runs: your login shell, as your own terminal would start it, with none of Artoo's
+//! The program a terminal runs: your own shell, as your system's terminal would start it, with none of Artoo's
 //! variables or tokens (an app opened from Finder has a short PATH and Artoo's own environment), and the shell's
 //! integration that marks each prompt and command (`shell/`), loaded beside your own files, never written into them.
 
@@ -221,8 +221,15 @@ fn load(file: &str) -> String {
     )
 }
 
-/// The program and its arguments that start a terminal: `env -i` with the variables a login session has, then the
-/// shell as a login shell with its integration.
+/// macOS's terminals start a login shell, which makes the whole environment; on Linux the session made it as you signed
+/// in, and a terminal there starts a plain one.
+#[cfg(unix)]
+fn login() -> Option<String> {
+    cfg!(target_os = "macos").then(|| "-l".to_owned())
+}
+
+/// The program and its arguments that start a terminal: `env -i` with the variables a terminal of this system has, then
+/// the shell with its integration.
 #[cfg(unix)]
 pub fn command(user: &User, marks: bool, folder: PathBuf) -> Start {
     let kind = kind_of(&user.shell);
@@ -237,10 +244,11 @@ pub fn command(user: &User, marks: bool, folder: PathBuf) -> Start {
             }
             env.insert("ZDOTDIR".into(), dir.join("zsh").display().to_string());
             env.insert("ARTOO_TERMINAL_SHELL".into(), dir.display().to_string());
-            args.extend([shell, "-l".into()]);
+            args.push(shell);
+            args.extend(login());
         }
         (Kind::Bash, Some(dir)) => {
-            // A login bash reads no --init-file: the file loads the login files itself.
+            // A login bash reads no --init-file: the file loads the shell's own files itself.
             env.insert("ARTOO_TERMINAL_SHELL".into(), dir.display().to_string());
             let file = dir.join("bash/integration.bash").display().to_string();
             args.extend([shell, "--init-file".into(), file, "-i".into()]);
@@ -253,9 +261,13 @@ pub fn command(user: &User, marks: bool, folder: PathBuf) -> Start {
                 format!("{}:{dirs}", dir.join("fish").display()),
             );
             env.insert("ARTOO_TERMINAL_SHELL".into(), dir.display().to_string());
-            args.extend([shell, "-l".into()]);
+            args.push(shell);
+            args.extend(login());
         }
-        _ => args.extend([shell, "-l".into()]),
+        _ => {
+            args.push(shell);
+            args.extend(login());
+        }
     }
     let mut all: Vec<String> = vec!["-i".into()];
     let mut vars: Vec<_> = env.into_iter().collect();
@@ -270,11 +282,48 @@ pub fn command(user: &User, marks: bool, folder: PathBuf) -> Start {
     }
 }
 
-/// What a login session starts with, and nothing of Artoo's: home, user, shell, a short PATH the login files extend,
-/// the terminal's type, the language, the temporary folder, the SSH agent (git over SSH needs it).
+/// The variables of the session Artoo was opened in, as `vars` has them, for a terminal on Linux: what was set as you
+/// signed in (`~/.profile`, `/etc/environment`) is nowhere else — a zsh reads neither, and without them its PATH had no
+/// `~/.local/bin`. Left out: Artoo's own, its AppImage's, and what is of the one window or terminal it was opened from.
+#[cfg(unix)]
+fn session(vars: impl Iterator<Item = (String, String)>) -> HashMap<String, String> {
+    const NOT: [&str; 17] = [
+        "APPDIR",
+        "APPIMAGE",
+        "ARGV0",
+        "OWD",
+        "PWD",
+        "OLDPWD",
+        "SHLVL",
+        "_",
+        "WINDOWID",
+        "VTE_VERSION",
+        "TERMINFO",
+        "TERM_SESSION_ID",
+        "TMUX",
+        "TMUX_PANE",
+        "COLUMNS",
+        "LINES",
+        "XDG_ACTIVATION_TOKEN",
+    ];
+    vars.filter(|(k, _)| !k.starts_with("ARTOO_") && !NOT.contains(&k.as_str()))
+        .collect()
+}
+
+/// What a terminal starts with, and nothing of Artoo's. On macOS what a login session does: home, user, shell, a short
+/// PATH the login files extend, the terminal's type, the language, the temporary folder, the SSH agent (git over SSH
+/// needs it). On Linux the session's own too (`session`).
 #[cfg(unix)]
 fn environment(user: &User) -> HashMap<String, String> {
-    let mut env = HashMap::new();
+    let mut env = match cfg!(target_os = "macos") {
+        true => HashMap::new(),
+        // One that is not text is left out: `vars` would stop at it.
+        false => session(
+            std::env::vars_os()
+                .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))),
+        ),
+    };
+    let path = env.remove("PATH").filter(|p| !p.is_empty());
     let mut put = |k: &str, v: String| {
         env.insert(k.to_owned(), v);
     };
@@ -282,7 +331,10 @@ fn environment(user: &User) -> HashMap<String, String> {
     put("USER", user.name.clone());
     put("LOGNAME", user.name.clone());
     put("SHELL", user.shell.display().to_string());
-    put("PATH", "/usr/bin:/bin:/usr/sbin:/sbin".into());
+    put(
+        "PATH",
+        path.unwrap_or_else(|| "/usr/bin:/bin:/usr/sbin:/sbin".into()),
+    );
     put("TERM", "xterm-256color".into());
     put("COLORTERM", "truecolor".into());
     put("TERM_PROGRAM", "Artoo".into());
@@ -327,7 +379,24 @@ mod tests {
         assert!(args.contains(&"HOME=/Users/you".to_owned()));
         assert!(args.contains(&"TERM=xterm-256color".to_owned()));
         assert!(!args.iter().any(|a| a.starts_with("ARTOO_")));
-        assert_eq!(args[args.len() - 2..], ["/bin/zsh".to_owned(), "-l".into()]);
+        let shell: Vec<String> = ["/bin/zsh".to_owned()].into_iter().chain(login()).collect();
+        assert!(args.ends_with(&shell));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linux_terminal_has_the_path_of_the_session_and_nothing_of_artoos() {
+        let vars = [
+            ("PATH", "/home/you/.local/bin:/usr/bin"),
+            ("XDG_CURRENT_DESKTOP", "GNOME"),
+            ("ARTOO_TOKEN", "x"),
+            ("APPDIR", "/tmp/.mount_Artoo"),
+            ("SHLVL", "2"),
+        ];
+        let env = session(vars.map(|(k, v)| (k.to_owned(), v.to_owned())).into_iter());
+        assert_eq!(env["PATH"], "/home/you/.local/bin:/usr/bin");
+        assert_eq!(env["XDG_CURRENT_DESKTOP"], "GNOME");
+        assert_eq!(env.len(), 2);
     }
 
     #[test]

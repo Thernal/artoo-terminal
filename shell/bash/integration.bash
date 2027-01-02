@@ -1,12 +1,21 @@
-# Artoo's terminal: bash starts with this file (--init-file) in place of ~/.bashrc. It loads what a login shell
-# loads, as your own terminal would, then marks each prompt and command for Artoo: OSC 133 at each prompt (A), where
+# Artoo's terminal: bash starts with this file (--init-file) in place of ~/.bashrc. It loads what your system's own
+# terminal would — a login shell's files on macOS, an interactive one's elsewhere —, then marks each prompt and command for Artoo: OSC 133 at each prompt (A), where
 # the command line begins (B), its output (C) and its end with the exit code (D); OSC 633;E the command line; OSC 7
 # the folder. Nothing is written to your files.
-if [ -r /etc/profile ]; then . /etc/profile; fi
-for _artoo_file in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
-  if [ -r "$_artoo_file" ]; then . "$_artoo_file"; break; fi
-done
-unset _artoo_file
+case "$OSTYPE" in
+  darwin*)
+    if [ -r /etc/profile ]; then . /etc/profile; fi
+    for _artoo_file in "$HOME/.bash_profile" "$HOME/.bash_login" "$HOME/.profile"; do
+      if [ -r "$_artoo_file" ]; then . "$_artoo_file"; break; fi
+    done
+    unset _artoo_file
+    ;;
+  *)
+    # The session's files were read as you signed in, and /etc/profile would set the PATH back.
+    if [ -r /etc/bash.bashrc ]; then . /etc/bash.bashrc; fi
+    if [ -r "$HOME/.bashrc" ]; then . "$HOME/.bashrc"; fi
+    ;;
+esac
 
 _artoo_running=
 _artoo_in_prompt=
